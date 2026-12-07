@@ -32,9 +32,9 @@ Ouvrir ensuite <http://127.0.0.1:8000/>. Cette commande sert uniquement le site 
 
 La présentation GitHub Pages **n'appelle pas le backend** et n'offre pas de connexion, d'administration, de gestion magasin, d'opérations de stock, de GLPI ou d'assistant IA. Les opérations réelles restent dans l'application Python existante; aucune donnée métier n'est remplacée par des données simulées dans le site Pages. Les illustrations/statistiques de la présentation sont décoratives et ne représentent pas l'état courant des stocks ou des tickets.
 
-Le frontend opérationnel utilise actuellement des routes API same-origin (`/api/...`) et les cookies de session du backend. Aucun domaine HTTPS public pour le backend n'a été fourni ou vérifié; **la connexion de Pages vers le backend n'est donc pas configurée ni revendiquée**. Pour servir un portail connecté depuis Pages, il faudra d'abord déployer/protéger le backend sur une URL HTTPS joignable par les utilisateurs, puis concevoir explicitement une API base URL, CORS à origine autorisée, cookies `Secure`/`SameSite` adaptés et protections CSRF. Ne pas ouvrir le backend à `*`, ne pas affaiblir les contrôles existants et ne jamais exposer de secret GLPI/IA/DB dans le JavaScript.
+L'interface opérationnelle utilise par défaut des routes API same-origin (`/api/...`) et les cookies HttpOnly du backend. Les écrans admin et magasinier partagent maintenant le système de design FSS sombre forêt/lime sans changer leurs flux métier. Une URL API HTTPS peut être configurée dans `static/config.js` (variable publique `window.FSS_API_BASE_URL`, aucun secret); l'API accepte alors uniquement les origines exactes déclarées dans `CORS_ALLOWED_ORIGINS`, avec identifiants CORS et vérification CSRF conservée. Les cookies restent `SameSite=Strict` par défaut. `CROSS_SITE_COOKIE_AUTH=true` est une dérogation de production uniquement pour une architecture HTTPS cross-site explicitement approuvée; les navigateurs peuvent bloquer les cookies tiers. Préférer des domaines frontend/API de même site avec un reverse proxy HTTPS. Aucun domaine backend public n'a été fourni ou vérifié: la connexion distante n'est donc pas configurée ni revendiquée. Ne jamais ouvrir CORS à `*`, exposer un secret GLPI/IA/DB côté navigateur ou prétendre que GitHub Pages exécute le backend.
 
-GitHub Pages ne peut héberger ni exécuter Python, SQLite, WAMP/GLPI, les sessions serveur ou les appels IA privés. Les données et comptes existants ne sont ni migrés ni modifiés par le déploiement du site statique. Le site vitrine demeure public; les fonctionnalités réelles nécessitent un backend privé ou publiquement joignable, sécurisé séparément.
+GitHub Pages ne peut héberger ni exécuter Python, SQLite, WAMP/GLPI, les sessions serveur ou les appels IA privés. Les données et comptes existants ne sont ni migrés ni modifiés par le déploiement du site statique. Le site vitrine demeure public; les fonctionnalités réelles nécessitent un backend privé ou publiquement joignable, sécurisé séparément. Voir [`docs/Frontend_Recovery_2026-12.md`](docs/Frontend_Recovery_2026-12.md) pour l'audit des modules conservés, le système de design et les limites non vérifiées de l'intégration distante.
 
 ## Structure du dépôt
 
@@ -67,7 +67,7 @@ GitHub Pages ne peut héberger ni exécuter Python, SQLite, WAMP/GLPI, les sessi
 | **Assistant IA** | Connecté au portail : lit vos tickets et votre stock (selon vos droits), aide au dépannage, **prépare** un ticket ou un changement d'état que vous confirmez d'un clic. Il ne modifie jamais rien seul. |
 | **Comptes** | Rôles admin / technicien / utilisateur, rattachement à un stock et à un utilisateur GLPI, changement de mot de passe (« Mon compte »), gestion des comptes par l'administrateur. |
 | **Exploitation** | Sauvegarde SQLite manuelle et **automatique toutes les 24 h** (14 copies), tests unitaires, `selftest.py` de bout en bout, `check_glpi.py` et `scripts/diagnose_ai.py` de diagnostic. |
-| **Interface institutionnelle** | Identité visuelle verte sobre, navigation harmonisée, affichage responsive, information de confidentialité liée à l’assistant IA et pied de page institutionnel de projet pilote. |
+| **Interface institutionnelle** | Système opérationnel partagé FSS Portal : forêt sombre, accents lime, navigation, boutons, formulaires, cartes, tableaux, états, modales et mise en page responsive; l'interface publique `site/` conserve son identité d'origine. |
 
 ## Performance, sécurité et fiabilité (V14) + intégrations (V15)
 - Les migrations SQLite sont exécutées une seule fois par chemin de base de données, au lieu de relire le schéma à chaque requête HTTP.
@@ -100,9 +100,9 @@ Le cache de stock est volontairement court : il réduit les appels et le temps d
 ## Architecture
 
 ```
-Navigateur ──HTTP──> app.py (WSGI, threads) ──REST v1──> GLPI (apirest.php)
-  static/*.js,css        │   └──Chat Completions──> fournisseur IA (Groq, Ollama…)
-                         └── SQLite (data/app.sqlite3): comptes, liens d'entités, journaux, transferts, réglages
+Navigateur ──HTTPS/reverse proxy──> app.py (WSGI, threads) ──REST v1──> GLPI (apirest.php)
+  static/*.html,css,js              │   └──Chat Completions──> fournisseur IA (Groq, Ollama…)
+  site/ (Pages vitrine) séparé       └── SQLite (data/app.sqlite3): comptes, liens d'entités, journaux, transferts, réglages
 ```
 Une seule application, aucune dépendance externe. Le serveur lit `.env` au démarrage. Un thread de fond exécute la ronde planifiée et la sauvegarde quotidienne.
 
@@ -136,10 +136,15 @@ Collez le secret généré dans `APP_SECRET_KEY` puis ouvrez http://127.0.0.1:80
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | Fournisseur IA compatible Chat Completions **avec appel d'outils** (ex. Groq `https://api.groq.com/openai/v1`, Ollama `http://localhost:11434/v1`). Les 3 sont requis. |
 | `APP_ENV` | `production` : cookies `Secure` + en-tête HSTS (nécessite HTTPS). |
 | `TRUST_PROXY` | `true` derrière un reverse proxy local (Apache) : IP réelle des clients et contrôle d'origine corrects. |
+| `CORS_ALLOWED_ORIGINS` | Liste exacte, séparée par virgules, des origines frontend autorisées (`https://portail.example.edu`); jamais `*`. |
+| `CROSS_SITE_COOKIE_AUTH` | `true` uniquement en production si l'architecture cross-site HTTPS est explicitement approuvée; peut échouer si les cookies tiers sont bloqués. Par défaut les cookies restent `SameSite=Strict`. |
 | `LOGIN_IP_LIMIT` | Tentatives de connexion par minute et par IP (défaut 30) ; 6 par minute et par compte **et par IP** en plus. |
 | `LOGIN_ACCOUNT_LIMIT` | Plafond de tentatives par compte et par minute, toutes IP confondues (défaut 60) : stoppe le brute-force distribué sans qu'un inconnu puisse bloquer le vrai utilisateur. |
 | `REQUEST_SOCKET_TIMEOUT`, `REQUEST_BODY_DEADLINE` | Anti-slowloris : durée maximale d'une lecture réseau (15 s) et de réception complète du corps d'une requête (20 s). |
 | `HEALTH_DETAILS_PUBLIC` | `true` pour que `/api/health` et `/api/ready` détaillent l'état GLPI/IA aux anonymes (défaut : administrateurs seulement ; le code HTTP 200/503 reste public). |
+
+### Configuration du frontend/API
+Par défaut `static/config.js` laisse `window.FSS_API_BASE_URL` vide et le frontend utilise le backend same-origin. Pour une interface opérationnelle publiée séparément, définir cette variable sur l'origine HTTPS du backend (ex. `https://api.faculty.example.edu`, sans chemin), puis inscrire l'origine exacte du frontend dans `CORS_ALLOWED_ORIGINS` côté backend et déployer à nouveau. Le backend répond avec `Access-Control-Allow-Origin` nominatif et `Access-Control-Allow-Credentials`; les méthodes et en-têtes de prévol sont bornés. Les sessions admin et magasinier restent des cookies HttpOnly indépendants et SameSite Strict par défaut. Vérifier en staging HTTPS l'authentification, les cookies, CORS, logout et CSRF avant mise en service. La configuration actuelle ne contient **aucune URL publique de backend**; une URL de production ne peut pas être activée ni testée sans hébergement FSS approuvé.
 
 ### Configuration GLPI
 1. *Configuration > Générale > API* : activer l'API REST et la connexion par jeton externe.
@@ -168,7 +173,7 @@ Collez le secret généré dans `APP_SECRET_KEY` puis ouvrez http://127.0.0.1:80
 ## Tests
 
 ```cmd
-python -m unittest discover -s tests     :: 92 tests (GLPI simulé, aucun accès réseau)
+python -m unittest discover -s tests     :: tests automatisés (GLPI simulé, aucun accès réseau)
 python app.py                            :: dans une fenêtre
 python selftest.py                       :: dans une autre : test de bout en bout contre votre GLPI et votre IA
 python check_glpi.py                     :: diagnostic de la connexion GLPI
@@ -182,7 +187,7 @@ python scripts/diagnose_ai.py             :: diagnostic du fournisseur IA
 - La base contient les hachages des mots de passe : protégez le dossier `data/`.
 
 ## Sécurité
-Mots de passe PBKDF2-SHA256 (310 000 itérations), cookie signé `HttpOnly` + `SameSite=Strict` (+ `Secure` en production), contrôle d'origine, limites de débit par IP **et par compte**, en-têtes de sécurité (CSP, `nosniff`, `X-Frame-Options`, HSTS en production) sur la page, les ressources statiques et l'API, validation stricte des entrées, journal d'audit. Les agents IA ne modifient jamais le stock seuls : ils lisent, écrivent et proposent ; les contenus venant de GLPI ou des messages sont traités comme non fiables.
+Mots de passe PBKDF2-SHA256 (310 000 itérations), cookies signés `HttpOnly` + `SameSite=Strict` (+ `Secure` en production), contrôle d'origine/CSRF, CORS fermé par défaut et limité à une liste d'origines exactes, limites de débit par IP **et par compte**, en-têtes de sécurité (CSP, `nosniff`, `X-Frame-Options`, HSTS en production) sur la page, les ressources statiques et l'API, validation stricte des entrées, journal d'audit. Les agents IA ne modifient jamais le stock seuls : ils lisent, écrivent et proposent ; les contenus venant de GLPI ou des messages sont traités comme non fiables.
 
 **Avant d'ouvrir à d'autres utilisateurs, suivre `docs/Deploiement_FSS.md`** : sortir le projet du dossier `www` d'Apache (sinon `.env` et la base peuvent être téléchargeables), nouveaux jetons, reverse proxy **HTTPS**, service Windows, sauvegarde hors serveur testée, check-list de mise en service.
 
