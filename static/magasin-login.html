@@ -2,45 +2,12 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#173d32"><title>FSS | Connexion magasinier</title>
-<link rel="stylesheet" href="/static/style.css">
-<style>
-.login-shell{min-height:calc(100vh - 170px);display:grid;place-items:center;padding:36px 16px}
-.login-card{width:min(100%,470px);padding:34px;border:1px solid #dce9e1;border-radius:22px;background:#fff;box-shadow:0 18px 55px rgba(20,70,45,.10)}
-.login-mark{width:54px;height:54px;border-radius:16px;background:#176b45;color:#fff;display:grid;place-items:center;font-weight:800;font-size:25px;margin-bottom:22px}
-.login-card h1{margin:5px 0 10px;font-size:clamp(25px,4vw,34px);color:#163c2b}
-.login-card p{line-height:1.6;color:#64756b}.login-card label{display:block;margin:18px 0 7px;font-weight:650;color:#244a36}
-.login-card input{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid #cbd9d0;border-radius:11px;font:inherit;background:#fbfdfb}
-.login-card button{width:100%;margin-top:22px;padding:13px;border:0;border-radius:11px;background:#176b45;color:white;font:inherit;font-weight:700;cursor:pointer}
-.login-card button:disabled{opacity:.65;cursor:wait}.login-error{min-height:24px;color:#b42318!important;font-size:14px}.login-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:20px;font-size:13px}.login-foot a{color:#176b45}
-.eyebrow{letter-spacing:.12em;font-size:11px;font-weight:800;color:#27865b}
-
-.magasin-login-page{min-height:100vh;background:#f3f6f3;color:#17392f;font-family:Inter,"Segoe UI",system-ui,sans-serif}
-.magasin-login-page:before{content:"";position:fixed;inset:0 0 auto;height:42vh;background:#183e32;z-index:-1}
-.magasin-login-page header{height:78px;background:#183e32;border:0;padding:0 max(24px,calc((100% - 1120px)/2));box-shadow:none}
-.magasin-login-page .brand b{color:#fff;font-size:14px}.magasin-login-page .brand small{color:#c0d5c8}.magasin-login-page .mark{background:#c8f36a;color:#183e32;border-radius:12px}
-.magasin-login-page .login-shell{min-height:calc(100vh - 190px);padding:52px 16px;place-items:center}
-.magasin-login-page .login-card{width:min(100%,490px);padding:38px 40px;border:1px solid #e2eae4;border-radius:20px;background:#fff;box-shadow:0 24px 70px #102e2420}
-.magasin-login-page .login-mark{position:relative;width:50px;height:50px;margin-bottom:25px;border-radius:14px;background:#183e32;color:#d4f18c;font-size:24px;box-shadow:0 8px 18px #183e3225}
-.magasin-login-page .login-mark span{position:absolute;right:-4px;top:-5px;color:#c8f36a;font-size:16px}
-.magasin-login-page .eyebrow{color:#258157;font-size:9px;letter-spacing:.17em}
-.magasin-login-page .login-card h1{margin:9px 0 10px;color:#17392f;font-size:clamp(27px,4vw,35px);font-weight:780;letter-spacing:-.055em;line-height:1.12}
-.magasin-login-page .login-card>p:not(.eyebrow){margin:0;color:#78877f;font-size:12px;line-height:1.75}
-.magasin-login-page .login-card label{margin:20px 0 7px;color:#355544;font-size:11px;font-weight:750}
-.magasin-login-page .login-card input{margin-top:7px;padding:13px 14px;border:1px solid #dce7df;border-radius:10px;background:#fbfdfb;font-size:13px}
-.magasin-login-page .login-card input:focus{outline:none;border-color:#58a47b;box-shadow:0 0 0 3px #58a47b20}
-.magasin-login-page .login-card button{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:23px;padding:13px 16px;border-radius:10px;background:#176f4d;font-size:12px;box-shadow:0 5px 13px #176f4d25}
-.magasin-login-page .login-card button:hover{background:#10583d}.magasin-login-page .login-card button span{font-size:17px;line-height:1}
-.magasin-login-page .login-foot{margin-top:17px;padding-top:15px;border-top:1px solid #edf1ee;color:#84928a;font-size:10px}
-.magasin-login-page .login-foot .secure-note{color:#28734e;font-weight:750}
-.magasin-login-page .institution-footer{max-width:1120px;margin:0 auto;padding:15px 22px;border-top:1px solid #e0e9e2}
-.magasin-login-page .institution-footer strong{color:#3a5948;font-size:11px}.magasin-login-page .institution-footer span,.magasin-login-page .institution-footer p{font-size:10px}
-@media(max-width:600px){.magasin-login-page header{height:68px;padding:0 15px}.magasin-login-page .login-shell{padding:34px 14px}.magasin-login-page .login-card{padding:28px 23px}.magasin-login-page .institution-footer{padding:14px}}
-
-</style></head>
-<body class="magasin-login-page">
-<header><div class="brand"><span class="mark">F</span><div><b>FSS · Espace magasinier</b><small>Faculté des Sciences de Sfax · Gestion des stocks</small></div></div></header>
-<main class="login-shell">
+<meta name="theme-color" content="#071711"><title>FSS Portal · Connexion magasinier</title>
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/fss-design-system.css">
+</head>
+<body class="magasin-login-page"><a class="fss-skip-link" href="#main-content">Aller au contenu principal</a>
+<header><div class="brand"><span class="mark">F</span><div><b>FSS <span class="portal-brand-accent">PORTAL</span> · Espace magasinier</b><small>Faculté des Sciences de Sfax · Gestion des stocks</small></div></div></header>
+<main id="main-content" class="login-shell">
 <section class="login-card" aria-labelledby="title">
 <div class="login-mark" aria-hidden="true">F<span>+</span></div>
 <p class="eyebrow">FSS STOCK · ESPACE SÉCURISÉ</p>
@@ -55,5 +22,5 @@
 <div class="login-foot"><span class="secure-note">● Connexion sécurisée</span><span>Faculté des Sciences de Sfax</span></div>
 </section></main>
 <footer class="institution-footer"><div><strong>Faculté des Sciences de Sfax</strong><span>Espace de gestion des ressources · Projet pilote</span></div><a href="https://www.fss.rnu.tn" target="_blank" rel="noopener noreferrer">Site institutionnel</a><p>En cas de problème d’accès, contactez l’administrateur du portail.</p></footer>
-<script src="/static/magasin-login.js" defer></script>
+<script src="/static/config.js" defer></script><script src="/static/magasin-login.js" defer></script>
 </body></html>

@@ -188,8 +188,70 @@ def session_token(uid, sv=0, ttl=28800):
 
 CSP="default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
+
+def _normalize_origin(value):
+    """Normalize a browser Origin while rejecting paths, credentials, and opaque origins."""
+    try:
+        parsed=urllib.parse.urlsplit(str(value or ''))
+        if parsed.scheme not in ('http','https') or not parsed.netloc or parsed.username or parsed.password:
+            return None
+        if parsed.path not in ('','/') or parsed.query or parsed.fragment:
+            return None
+        if not parsed.hostname or any(ch.isspace() or ch in "'\";,\\\\" for ch in parsed.netloc):
+            return None
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            return None
+        return f'{parsed.scheme.lower()}://{parsed.netloc.lower()}'
+    except (TypeError,ValueError):
+        return None
+
+
+def cors_allowed_origins():
+    """Exact origin allowlist; HTTP is accepted only for local development hosts."""
+    allowed=set()
+    for raw in os.getenv('CORS_ALLOWED_ORIGINS','').split(','):
+        origin=_normalize_origin(raw.strip())
+        if not origin: continue
+        parsed=urllib.parse.urlsplit(origin)
+        local=parsed.hostname in ('localhost','127.0.0.1','::1')
+        if parsed.scheme=='https' or (parsed.scheme=='http' and local and os.getenv('APP_ENV')!='production'):
+            allowed.add(origin)
+    return frozenset(allowed)
+
+
+def _origin_allowed_for_request(env, origin):
+    normalized=_normalize_origin(origin)
+    if not normalized: return False
+    host=env.get('HTTP_HOST','').lower()
+    forwarded=env.get('HTTP_X_FORWARDED_HOST','').split(',')[-1].strip().lower() if _behind_proxy(env) else ''
+    own_hosts={x for x in (host,forwarded) if x}
+    if urllib.parse.urlsplit(normalized).netloc in own_hosts: return True
+    return normalized in cors_allowed_origins()
+
+
+def _cors_headers_for_request(env):
+    origin=_normalize_origin(env.get('HTTP_ORIGIN'))
+    if origin and origin in cors_allowed_origins():
+        return [('Access-Control-Allow-Origin',origin),('Access-Control-Allow-Credentials','true'),('Vary','Origin')]
+    return []
+
+
+def _cookie_samesite(env):
+    # Keep strict same-site cookies by default. None is an explicit production-only
+    # opt-in for a separately hosted, exact-allowlisted HTTPS frontend.
+    origin=_normalize_origin(env.get('HTTP_ORIGIN'))
+    if (os.getenv('APP_ENV')=='production' and os.getenv('CROSS_SITE_COOKIE_AUTH','').lower()=='true'
+        and origin in cors_allowed_origins()):
+        own=env.get('HTTP_HOST','').lower()
+        if urllib.parse.urlsplit(origin).netloc != own:
+            return 'None'
+    return 'Strict'
+
+
 def sec_headers():
-    h=[('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','same-origin'),('Content-Security-Policy',CSP),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Cross-Origin-Opener-Policy','same-origin'),('X-Permitted-Cross-Domain-Policies','none')]
+    extra=' '.join(sorted(cors_allowed_origins()))
+    csp=CSP.replace("connect-src 'self'", "connect-src 'self'"+((' '+extra) if extra else ''))
+    h=[('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),('Referrer-Policy','same-origin'),('Content-Security-Policy',csp),('Permissions-Policy','camera=(), microphone=(), geolocation=()'),('Cross-Origin-Opener-Policy','same-origin'),('X-Permitted-Cross-Domain-Policies','none')]
     if os.getenv('APP_ENV')=='production': h.append(('Strict-Transport-Security','max-age=31536000'))
     return h
 
@@ -1312,7 +1374,7 @@ def app(env, start):
         if did_start:
             return original_start(status,headers,exc_info) if exc_info is not None else original_start(status,headers)
         did_start=True; elapsed=(time.monotonic()-request_started)*1000.0
-        out=list(headers)+[('X-Request-ID',request_id),('Server-Timing',f'app;dur={elapsed:.1f}') ]
+        out=list(headers)+_cors_headers_for_request(env)+[('X-Request-ID',request_id),('Server-Timing',f'app;dur={elapsed:.1f}') ]
         try: code=int(str(status).split(' ',1)[0])
         except (TypeError,ValueError): code=500
         if code>=500 or elapsed>=1500:
@@ -1327,14 +1389,23 @@ def app(env, start):
         return response(start,500,{'error':'Database initialization failed; check server logs','request_id':request_id})
     origin=env.get('HTTP_ORIGIN')
     if method in ('POST','PUT','PATCH','DELETE') and origin:
-        allowed={env.get('HTTP_HOST','').lower()}
-        if _behind_proxy(env): allowed.add(env.get('HTTP_X_FORWARDED_HOST','').split(',')[-1].strip().lower())
-        if urllib.parse.urlparse(origin).netloc.lower() not in allowed: return response(start,403,{'error':'Cross-origin request rejected'})
+        if not _origin_allowed_for_request(env,origin): return response(start,403,{'error':'Cross-origin request rejected'})
     if method in ('POST','PUT','PATCH','DELETE'):
-        # CSRF defence in depth (SameSite=Strict is the first layer): a cross-site <form> or a no-cors fetch can only send
-        # text/plain, urlencoded or multipart bodies, never application/json, so requiring it blocks those without relying on Origin.
+        # CSRF defence in depth: only same-origin or exact allowlisted origins may
+        # mutate data, and browser form/no-cors requests cannot satisfy JSON-only bodies.
         if env.get('CONTENT_TYPE','').split(';',1)[0].strip().lower()!='application/json': return response(start,415,{'error':'Content-Type must be application/json'})
         if not origin and env.get('HTTP_SEC_FETCH_SITE','').lower()=='cross-site': return response(start,403,{'error':'Cross-origin request rejected'})
+    if method=='OPTIONS' and path.startswith('/api/'):
+        normalized=_normalize_origin(origin)
+        requested_method=env.get('HTTP_ACCESS_CONTROL_REQUEST_METHOD','').upper()
+        requested_headers={x.strip().lower() for x in env.get('HTTP_ACCESS_CONTROL_REQUEST_HEADERS','').split(',') if x.strip()}
+        allowed_methods={'GET','POST','PUT','PATCH','DELETE'}
+        allowed_headers={'content-type','x-fss-portal'}
+        if normalized not in cors_allowed_origins() or requested_method not in allowed_methods or not requested_headers.issubset(allowed_headers):
+            return response(start,403,{'error':'Cross-origin request rejected'})
+        preflight=[('Content-Length','0'),('Cache-Control','no-store'),('Access-Control-Allow-Methods','GET, POST, PUT, PATCH, DELETE'),('Access-Control-Allow-Headers','Content-Type, X-FSS-Portal'),('Access-Control-Max-Age','600')]+sec_headers()
+        start('204 No Content',preflight)
+        return [b'']
     if path in ('/api/auth/login','/api/auth/magasin-login','/api/auth/setup','/api/assistant') and method=='POST':
         try:
             try: login_ip_limit=max(5,min(120,int(os.getenv('LOGIN_IP_LIMIT','30') or 30)))
@@ -1406,7 +1477,7 @@ def app(env, start):
                 c.execute('BEGIN IMMEDIATE')
                 if c.execute('SELECT COUNT(*) FROM users').fetchone()[0]: raise AppError(403,'Initial administrator already exists')
                 c.execute('INSERT INTO users(username,password_hash,role) VALUES(?,?,?)',(name,password_hash(pw),'admin')); uid=c.execute('SELECT last_insert_rowid()').fetchone()[0]
-            tok=session_token(uid,0); return response(start,201,{'user':{'id':uid,'username':name,'role':'admin'}},[('Set-Cookie',f'{COOKIE}={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{secure}')])
+            tok=session_token(uid,0); return response(start,201,{'user':{'id':uid,'username':name,'role':'admin'}},[('Set-Cookie',f'{COOKIE}={tok}; HttpOnly; SameSite={_cookie_samesite(env)}; Path=/; Max-Age=28800{secure}')])
         if path=='/api/auth/login' and method=='POST':
             p=body_json(env); name=str(p.get('username','')); pw=str(p.get('password',''))
             login_account_throttle(name, client_ip(env))
@@ -1414,7 +1485,7 @@ def app(env, start):
             stored=row['password_hash'] if row else _DUMMY_PASSWORD_HASH
             valid=verify_password(pw[:200],stored)
             if not row or not 3<=len(name)<=80 or len(pw)>200 or not valid: raise AppError(401,'Invalid username or password')
-            tok=session_token(row['id'],row['session_version']); return response(start,200,{'user':{'id':row['id'],'username':row['username'],'role':row['role']}},[('Set-Cookie',f'{COOKIE}={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{secure}')])
+            tok=session_token(row['id'],row['session_version']); return response(start,200,{'user':{'id':row['id'],'username':row['username'],'role':row['role']}},[('Set-Cookie',f'{COOKIE}={tok}; HttpOnly; SameSite={_cookie_samesite(env)}; Path=/; Max-Age=28800{secure}')])
         if path=='/api/auth/magasin-login' and method=='POST':
             p=body_json(env); name=str(p.get('username','')); pw=str(p.get('password',''))
             login_account_throttle(name, client_ip(env))
@@ -1425,7 +1496,7 @@ def app(env, start):
             if row['role']!='user' or not row['stock_entity_code']:
                 raise AppError(403,'Ce compte n’est pas un compte magasinier associé à un stock')
             tok=session_token(row['id'],row['session_version'])
-            return response(start,200,{'user':{'id':row['id'],'username':row['username'],'role':row['role'],'stock_entity_code':row['stock_entity_code']}},[('Set-Cookie',f'{MAGASIN_COOKIE}={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{secure}')])
+            return response(start,200,{'user':{'id':row['id'],'username':row['username'],'role':row['role'],'stock_entity_code':row['stock_entity_code']}},[('Set-Cookie',f'{MAGASIN_COOKIE}={tok}; HttpOnly; SameSite={_cookie_samesite(env)}; Path=/; Max-Age=28800{secure}')])
         if path=='/api/auth/logout' and method=='POST':
             target_cookie = MAGASIN_COOKIE if is_magasin_context else COOKIE
             if sess:
@@ -1433,7 +1504,7 @@ def app(env, start):
                     c.execute('DELETE FROM revoked_sessions WHERE exp<?',(time.time(),))  # keep the table small
                     if sess.get('jti'): c.execute('INSERT OR IGNORE INTO revoked_sessions(jti,exp) VALUES(?,?)',(str(sess['jti']),float(sess.get('exp',0) or 0)))
                     elif user: c.execute('UPDATE users SET session_version=session_version+1 WHERE id=?',(user['id'],))  # legacy cookie without jti: revoke by version
-            return response(start,200,{'ok':True},[('Set-Cookie',f'{target_cookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}')])
+            return response(start,200,{'ok':True},[('Set-Cookie',f'{target_cookie}=; HttpOnly; SameSite={_cookie_samesite(env)}; Path=/; Max-Age=0{secure}')])
         if path=='/api/auth/me' and method=='GET':
             if not user: raise AppError(401,'Authentication required')
             return response(start,200,{'user':{k:user[k] for k in ('id','username','role','stock_entity_code','glpi_user_id')}})

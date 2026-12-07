@@ -5,7 +5,8 @@ const DT=s=>s?String(s).replace('T',' ').slice(0,16):'—';
 const TS={1:'Nouveau',2:'En cours (attribué)',3:'En cours (planifié)',4:'En attente (bloqué)',5:'Résolu',6:'Clos'},STC={1:'muted',2:'warn',3:'warn',4:'warn',5:'ok',6:'muted'};
 const MK={create:['muted','Création'],entry:['ok','Entrée'],exit:['warn','Sortie'],edit:['muted','Modification'],delete:['danger','Suppression'],transfer_in:['ok','Transfert reçu'],transfer_out:['warn','Transfert envoyé']};
 const TRS={pending:['warn','En attente'],approved:['ok','Approuvé'],rejected:['muted','Refusé'],failed:['danger','Échec'],running:['warn','En cours'],needs_review:['danger','Vérification GLPI requise'],reconciled:['ok','Vérifié']};
-async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',headers:{'Content-Type':'application/json','X-FSS-Portal':'magasin',...(opt.headers||{})},...opt});let j={};try{j=await r.json()}catch(e){}
+const apiUrl=path=>{const config=window.FSS_PORTAL_CONFIG||{};if(config.configurationError)throw new Error(config.configurationError);const base=config.apiBaseUrl||'';return base?new URL(path,base).href:path};
+async function api(path,opt={}){const r=await fetch(apiUrl(path),{...opt,credentials:'include',headers:{'Content-Type':'application/json','X-FSS-Portal':'magasin',...(opt.headers||{})}});let j={};try{j=await r.json()}catch(e){}
  if(r.status===401){location.replace('/magasin/login');throw new Error('Session expirée')}
  if(!r.ok)throw new Error(j.error||'Erreur '+r.status);return j}
 let me=null,code=null,depts=[],items=[],hist=[],busy=false,tvId=null,mv=null,ie=null;const S={ov:null,ins:null,tr:[],inbox:[],tix:[]};
@@ -14,6 +15,7 @@ const say=(sel,t)=>{$(sel).textContent=t||''};
 function show(v){document.querySelectorAll('#tabs button[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));document.querySelectorAll('main>.view').forEach(s=>s.classList.toggle('hidden',s.id!==v))}
 // ---------- initialisation ----------
 async function init(){
+ if(window.FSS_PORTAL_CONFIG?.configurationError){say('#notice',window.FSS_PORTAL_CONFIG.configurationError);return}
  try{me=(await api('/api/auth/me')).user}catch(x){return}
  $('#who').textContent=me.role==='admin'?'Administrateur':me.role==='technician'?'Technicien magasin':'Magasinier';
  $('#welcomeNewItem').title='Ajouter un article au magasin autorisé';
@@ -24,7 +26,7 @@ async function init(){
  if(!code){say('#notice','Aucun département lié à GLPI. Demandez à l’administrateur de synchroniser les entités.');return}
  setHead();refreshAll()}
 function setHead(){const n=deptName(code);$('#deptName').textContent=code+' · '+n;$('#stTitle').textContent=n;document.title=n+' · Espace magasin FSS';
- $('#expStock').href='/api/stock/export.csv?kind=stock&code='+code;$('#expMoves').href='/api/stock/export.csv?kind=movements&code='+code;
+ $('#expStock').href=apiUrl('/api/stock/export.csv?kind=stock&code='+encodeURIComponent(code));$('#expMoves').href=apiUrl('/api/stock/export.csv?kind=movements&code='+encodeURIComponent(code));
  const others=depts.filter(d=>d.code!==code).map(d=>`<option value="${esc(d.code)}">${esc(d.code)} — ${esc(d.name)}</option>`).join('');$('#reqTo').innerHTML='<option value="">Tous (via l’administrateur)</option>'+others;$('#offTo').innerHTML=others}
 async function refreshAll(){await Promise.allSettled([loadOverview(),loadItems(),loadInsights(),loadMoves(),loadTransfers(),loadTix()]);buildTodo()}
 // ---------- stock ----------

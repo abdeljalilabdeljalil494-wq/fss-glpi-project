@@ -88,6 +88,44 @@ class FeatureTest(unittest.TestCase):
             c, h, _ = self.raw(path); self.assertEqual(c, 200, path)
             for k in need: self.assertIn(k, h, f'{k} manquant sur {path}')
         self.assertNotIn('Strict-Transport-Security', self.raw('/')[1])
+
+    def test_exact_cors_allowlist_supports_credentialed_api_and_preflight_only(self):
+        origin='https://portal.faculty.example.edu'
+        with patch.dict(os.environ, {'APP_ENV':'production','CORS_ALLOWED_ORIGINS':origin}):
+            c,h,_=self.raw('/api/health',headers={'HTTP_HOST':'api.faculty.example.edu','HTTP_ORIGIN':origin})
+            self.assertEqual(c,200)
+            self.assertEqual(h.get('Access-Control-Allow-Origin'),origin)
+            self.assertEqual(h.get('Access-Control-Allow-Credentials'),'true')
+            self.assertIn(origin,h.get('Content-Security-Policy',''))
+            c,h,_=self.raw('/api/auth/login','OPTIONS',{
+                'HTTP_HOST':'api.faculty.example.edu','HTTP_ORIGIN':origin,
+                'HTTP_ACCESS_CONTROL_REQUEST_METHOD':'POST',
+                'HTTP_ACCESS_CONTROL_REQUEST_HEADERS':'content-type, x-fss-portal',
+            })
+            self.assertEqual(c,204)
+            self.assertEqual(h.get('Access-Control-Allow-Origin'),origin)
+            self.assertIn('POST',h.get('Access-Control-Allow-Methods',''))
+            self.assertNotEqual(h.get('Access-Control-Allow-Origin'),'*')
+            c,_,_=self.raw('/api/health','OPTIONS',{
+                'HTTP_HOST':'api.faculty.example.edu','HTTP_ORIGIN':'https://attacker.example',
+                'HTTP_ACCESS_CONTROL_REQUEST_METHOD':'POST',
+                'HTTP_ACCESS_CONTROL_REQUEST_HEADERS':'content-type',
+            })
+            self.assertEqual(c,403)
+
+    def test_cross_site_cookie_attributes_require_explicit_production_opt_in(self):
+        origin='https://portal.faculty.example.edu'
+        request={'HTTP_HOST':'api.faculty.example.edu','HTTP_ORIGIN':origin}
+        body=json.dumps({'username':'boss','password':'A_secure_test_password!'}).encode()
+        with patch.dict(os.environ, {'APP_ENV':'production','CORS_ALLOWED_ORIGINS':origin,'CROSS_SITE_COOKIE_AUTH':'true'}):
+            c,h,_=self.raw('/api/auth/login','POST',request,body)
+            self.assertEqual(c,200)
+            self.assertIn('SameSite=None',h.get('Set-Cookie',''))
+            self.assertIn('Secure',h.get('Set-Cookie',''))
+        with patch.dict(os.environ, {'APP_ENV':'production','CORS_ALLOWED_ORIGINS':origin,'CROSS_SITE_COOKIE_AUTH':'false'}):
+            c,h,_=self.raw('/api/auth/login','POST',request,body)
+            self.assertEqual(c,200)
+            self.assertIn('SameSite=Strict',h.get('Set-Cookie',''))
         with patch.dict(os.environ, {'APP_ENV': 'production'}): self.assertIn('Strict-Transport-Security', self.raw('/')[1])
     def test_client_ip_trusts_the_proxy_only_when_enabled_and_only_from_loopback(self):
         e = {'REMOTE_ADDR': '127.0.0.1', 'HTTP_X_FORWARDED_FOR': '6.6.6.6, 10.1.2.3'}

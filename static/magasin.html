@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FSS | Gestion des ressources et consommables</title><link rel="stylesheet" href="/static/style.css"></head>
-<body class="magasin-page">
-<header><div class="brand"><span class="mark">F</span><div><b>FSS · Espace magasin</b><small id="deptName">Faculté des Sciences de Sfax · Chargement…</small></div></div><div class="hright"><select id="deptPick" class="hidden" aria-label="Département"></select><div id="who"></div></div></header>
-<main>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071711"><title>FSS Portal · Espace magasinier</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/fss-design-system.css"></head>
+<body class="magasin-page"><a class="fss-skip-link" href="#main-content">Aller au contenu principal</a>
+<header><div class="brand"><span class="mark">F</span><div><b>FSS <span class="portal-brand-accent">PORTAL</span> · Espace magasinier</b><small id="deptName">Faculté des Sciences de Sfax · Chargement…</small></div></div><div class="hright"><select id="deptPick" class="hidden" aria-label="Département"></select><div id="who"></div></div></header>
+<main id="main-content">
 <nav id="tabs" aria-label="Navigation de l’espace départemental"><button data-view="stock" class="active">Ressources</button><button data-view="exchange">Échanges</button><button data-view="agent">Assistant IA</button><button data-view="tix">Mes tickets</button><button id="logout" class="logout">Déconnexion</button></nav>
 <p id="notice" class="notice"></p>
 
@@ -51,6 +51,6 @@
 <dialog id="itemDlg"><form id="itemForm" method="dialog"><div class="heading"><h2 id="itemTitle">Article</h2><button type="button" class="close" data-close="itemDlg">×</button></div><label>Nom<input name="name" minlength="2" maxlength="100" required></label><div class="row2"><label id="qtyLbl">Quantité initiale<input name="quantity" type="number" min="0" max="200" value="0"></label><label>Seuil d’alerte<input name="threshold" type="number" min="0" value="5"></label></div><button class="primary">Enregistrer</button><p id="itemMsg" class="muted"></p></form></dialog>
 <dialog id="tixNew"><form id="tixForm" method="dialog"><div class="heading"><h2>Nouvelle demande</h2><button type="button" class="close" data-close="tixNew">×</button></div><label>Objet<input name="name" minlength="4" maxlength="200" required></label><label>Description<textarea name="content" minlength="5" maxlength="6000" rows="4" required></textarea></label><div class="row2"><label>Type<select name="type"><option value="1">Incident : quelque chose ne marche pas</option><option value="2">Demande : je souhaite obtenir quelque chose</option></select></label><label>Urgence<select name="urgency"><option value="1">Très basse</option><option value="2">Basse</option><option value="3" selected>Moyenne</option><option value="4">Haute</option><option value="5">Très haute</option></select></label></div><label>Lieu<input name="place" maxlength="100" placeholder="ex. Magasin, bâtiment B"></label><button class="primary">Envoyer</button><p id="tixMsg" class="muted"></p></form></dialog>
 <dialog id="tixView" class="wide"><div class="heading"><div><p class="eyebrow" id="tvEye"></p><h2 id="tvTitle"></h2></div><button type="button" class="close" data-close="tixView">×</button></div><div id="tvMeta"></div><div id="tvDesc" class="tvdesc"></div><h3>Suivi</h3><div id="tvFu"></div><form id="tvForm"><label>Ajouter un commentaire<textarea name="content" rows="3" maxlength="4000" required></textarea></label><button class="primary">Envoyer le commentaire</button></form><p id="tvMsg" class="muted"></p></dialog>
-<script src="/static/magasin.js"></script>
+<script src="/static/config.js"></script><script src="/static/magasin.js"></script>
 </body>
 </html>
