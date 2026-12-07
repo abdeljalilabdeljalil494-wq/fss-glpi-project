@@ -53,8 +53,40 @@ def local_reference(page: Path, value: str, site_root: Path) -> tuple[Path | Non
 
 def validate(site_root: Path) -> list[str]:
     errors: list[str] = []
-    if not (site_root / "index.html").is_file():
+    canonical_home = site_root / "index.html"
+    if not canonical_home.is_file():
         return [f"Missing {site_root}/index.html"]
+
+    # GitHub Pages is currently configured to legacy branch-root publishing.
+    # Keep a real root homepage in sync as well as the Actions artifact page.
+    root_home = ROOT / "index.html"
+    if not root_home.is_file():
+        errors.append("Missing repository-root index.html for the current legacy Pages source")
+    else:
+        canonical_markup = canonical_home.read_text(encoding="utf-8")
+        expected_root_markup = canonical_markup.replace('href="./assets/', 'href="./site/assets/')
+        expected_root_markup = expected_root_markup.replace('src="./assets/', 'src="./site/assets/')
+        marker = "<!doctype html>"
+        expected_root_markup = expected_root_markup.replace(
+            marker,
+            marker + "\n<!-- Root-source mirror; canonical page: site/index.html -->",
+            1,
+        )
+        actual_root_markup = root_home.read_text(encoding="utf-8")
+        if actual_root_markup != expected_root_markup:
+            errors.append("Repository-root index.html is stale; regenerate it from site/index.html")
+        root_parser = PageParser()
+        root_parser.feed(actual_root_markup)
+        if not any(attribute == "href" and value.startswith("./site/assets/") for attribute, value in root_parser.references):
+            errors.append("Root index.html must resolve assets through ./site/assets/ for project-root publishing")
+        for attribute, value in root_parser.references:
+            try:
+                target, _ = local_reference(root_home, value, ROOT)
+                if target is not None and not target.is_file():
+                    errors.append(f"Broken root-homepage {attribute}: {value}")
+            except ValueError as exc:
+                errors.append(f"Invalid root-homepage reference: {exc}")
+
     for page in sorted(site_root.rglob("*.html")):
         parser = PageParser()
         try:
