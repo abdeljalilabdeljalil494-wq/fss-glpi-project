@@ -1,21 +1,49 @@
-# Architecture
+# Architecture and trust boundaries
 
-This implementation uses a dependency-free Python 3 WSGI backend and a static French HTML/CSS/JavaScript single-page interface. This is a pragmatic runnable stack in the supplied workspace, which contained no existing source repository and had Python 3.13/Node but no PHP or Composer. The previous workspace project consisted of specification-derived documents and templates only; there was no app to preserve and no Git repository.
+## System overview
 
-## Components and trust boundaries
-- Browser: renders static UI; sends same-origin JSON requests; never holds GLPI or AI keys.
-- WSGI application (`app.py`): routing, validation, signed session handling, authorization checks, service calls, response headers.
-- SQLite: local application accounts, minimal audit log, and seven provisional entity-code mappings (no item quantities or stock movements). GLPI remains source of truth for tickets and, once a compatible module is verified, must remain the source of truth for stock too.
-- GLPI REST client: server-to-server HTTPS calls using configured app/user tokens; request timeout and sanitized failure messages.
-- AI client: compatible `/chat/completions` server-side HTTP call; system instruction treats supplied text as untrusted; no tool calling implemented in this version.
+The operational application is a small Python WSGI service with static French HTML/CSS/JavaScript interfaces. It uses Python's standard library for the application and SQLite for portal-owned state. GLPI REST API v1 is the system of record for tickets and consumable stock; an OpenAI-compatible AI service is optional and is called only from the backend. GitHub Pages in `site/` is a separate, informational website and does not host the operational application.
 
-## Data flow
-Login/setup → PBKDF2 password verification → signed expiring HttpOnly cookie. Authorized ticket requests use backend client to call GLPI and return API data. Assistant requests go to configured AI endpoint. Health check reports application/DB status and integration configuration state separately. No conversation data is persisted.
+```text
+Browser ── same-origin JSON/HTML ──> app.py (WSGI)
+                                      ├── SQLite (accounts, audit, workflows, settings)
+                                      ├── GLPI REST API (tickets and stock system of record)
+                                      └── configured AI endpoint (optional; prompts/context leave the service)
+```
 
-## Security decisions and boundaries
-- No dependency or build system; Python standard library only.
-- Passwords stored as salted PBKDF2-HMAC-SHA256 (310,000 iterations); signed cookie; SameSite Strict; Secure cookie when `APP_ENV=production`.
-- Mutating requests with an Origin header must match the request Host; SameSite Strict cookie is also used. This is a basic CSRF mitigation, not a substitute for a synchronizer token under all proxy/browser topologies.
-- Body size bound; basic length validation; HTML output escapes ticket values with `textContent`/escaping.
-- GLPI/AI endpoints and secrets exist only server-side. Non-HTTPS remote endpoints are rejected.
-- This is a local/dev reference implementation, not production hardened: rate limits are process-memory only; no MFA/SSO, structured external logging, session revocation/rotation or admin user edit/delete UI; built-in server is development-only; Origin checks depend on correct reverse-proxy Host handling; no real GLPI contract test. Do not expose publicly until these items are reviewed and target GLPI release is tested.
+The browser never receives GLPI credentials or the AI API key. API responses and AI context must still be treated as sensitive data; use HTTPS and an institution-approved AI provider before real records are processed.
+
+## Main components
+
+- `app.py`: request routing, JSON input limits, authentication/session validation, role and stock-scope checks, GLPI/AI clients, ticket and stock workflows, audit events, health endpoints, and static file serving.
+- `static/`: administrator/general portal, separate magasinier portal, login pages, and frontend behavior.
+- `wsgi.py`: Gunicorn entry point; initializes SQLite and starts the single-process background loop for scheduled backups/agent rounds.
+- SQLite: local user credentials and links, session revocations, settings, stock entity mappings, movement history, ticket events, agent messages, transfer workflow and audit records. Item quantities and ticket records remain in GLPI.
+- GLPI adapter: server-side REST client with bounded timeouts/responses, reusable session token, short-lived read cache, and serialized writes within one process.
+- AI adapter: optional server-side chat-completions client and constrained tools. Sensitive actions remain behind role checks and explicit application workflows; the provider can receive the prompt and authorized context.
+
+## Authentication and authorization
+
+- Local accounts use salted PBKDF2-HMAC-SHA256 password hashes. Sessions are signed, expiring, HttpOnly cookies; production cookies are Secure when `APP_ENV=production`. Logout revokes the current session identifier and password changes invalidate prior sessions.
+- Application roles are `admin`, `technician`, and `user`. The dedicated magasinier experience is a `user` account assigned one `stock_entity_code`; it is not a separate elevated role. Stock access is checked by the backend against that assignment. The administrator has the global stock scope. Do not infer institutional approval of this role model: map it to an approved GLPI profile/entity matrix before rollout.
+- Mutating API requests require JSON and perform Origin/Sec-Fetch-Site checks. SameSite cookies and security headers provide additional browser defenses. These controls should be reviewed against the actual reverse-proxy topology.
+- Authentication throttling, the GLPI session/read cache, and stock-write lock are process-local. They are not distributed controls.
+
+## Data flow and persistence
+
+1. Login verifies the password hash and issues the relevant portal cookie.
+2. Authenticated routes load current account/role/scope from SQLite and enforce backend authorization.
+3. Ticket/stock operations call GLPI; portal-specific movement/event records are written to SQLite. Stock write workflows preserve manual-review states when a remote transfer may have partially succeeded.
+4. Assistant requests may include user messages and role-authorized ticket/stock context. Conversation history is not persistently stored by the application, but the configured provider's handling/retention is external and requires institutional approval.
+5. `/api/health` is a liveness/SQLite check. `/api/ready` also requires GLPI configuration; it does not prove that GLPI is reachable.
+6. The single application process runs the background loop for scheduled backups and optional scheduled agent rounds. This loop is started both by the local server entry point and by `wsgi.py` under Gunicorn.
+
+## Deployment constraint: one process
+
+`GLPI_SESSION`, read cache, rate limiter, and stock-write locks are in-memory process-local state. The production Docker image therefore runs **one Gunicorn gthread worker process with bounded threads**. Do not increase `--workers`, deploy multiple replicas, or run parallel copies against the same application database until shared coordination/cache and distributed rate limiting have been implemented and concurrency-tested. A single process is a deliberate consistency constraint, not horizontal scalability.
+
+## Security posture and known limits
+
+Implemented defenses include parameterized SQLite queries, password hashing, role/scope checks in API routes, body size limits, request timeouts, output escaping in the frontend, CSV formula neutralization, response security headers, integration response bounds, and sanitized upstream errors. These are useful controls, not a production certification.
+
+Before institutional production use, complete a deployment-specific threat review; enforce HTTPS and trusted-proxy configuration; decide on SSO/MFA and account lifecycle; approve AI data handling or disable AI; test against the actual GLPI release and configuration; set log/audit retention and backup/restore procedures; and exercise authorization with representative accounts. There is no verified live GLPI contract test or production load test in this repository's automated suite.

@@ -5,7 +5,7 @@ Copy these files into the ROOT of your existing fss-glpi-project folder,
 next to app.py and requirements.txt. Do not put them inside a subfolder.
 
 Files:
-  Dockerfile        Docker image with development and production targets
+  Dockerfile        Docker image with development and production targets (production: one threaded Gunicorn process)
   compose.yaml      Development setup with source bind mount / auto-reload
   compose.prod.yaml Production setup with Gunicorn
   .dockerignore     Excludes secrets, local DB files and caches from image build
