@@ -11,6 +11,7 @@ Le répertoire `site/` est une **présentation publique, statique et autonome** 
 
 - **URL GitHub Pages configurée pour ce dépôt :** <https://abdeljalilabdeljalil494-wq.github.io/fss-glpi-project/>.
 - Le workflow `.github/workflows/pages.yml` valide les chemins/assets, vérifie le JavaScript et construit un artifact statique depuis `site/`. Il s'exécute en validation sur les pull requests. Le déploiement ne s'effectue qu'après un push/merge sur `main`.
+- **Réglage GitHub requis :** dans **Settings → Pages → Build and deployment**, sélectionner **GitHub Actions** (et non le déploiement direct de branche) afin que le workflow soit l'unique pipeline de publication.
 - Les références internes du site sont relatives (`./assets/...`) afin de fonctionner sous le préfixe de projet `/fss-glpi-project/`. Les sections utilisent des ancres HTML natives; aucune SPA ou réécriture serveur n'est requise. `site/404.html` fournit un retour en cas de chemin invalide.
 - Avant le déploiement, exécuter localement `python scripts/check_pages.py --build-dir /tmp/fss-pages-site`. Le dossier produit ne contient que le site statique.
 
