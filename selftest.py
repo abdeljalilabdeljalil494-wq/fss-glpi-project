@@ -139,6 +139,11 @@ if ask("Créer/utiliser le compte 'selftest_user' (magasinier STOCK-02) pour tes
         ok(b.call('POST', '/api/agents/chat', {'agent': 'ADMIN', 'message': 'stock'})[0] == 403, 'Refus: parler à l\'agent ADMIN')
         ok(b.call('POST', '/api/agents/round', {})[0] == 403, 'Refus: lancer la ronde'); ok(b.call('POST', '/api/transfers/decide', {'id': 1, 'decision': 'approve'})[0] == 403, 'Refus: approuver un transfert')
         ok(b.call('GET', '/api/stock/items?code=STOCK-02')[0] != 403, 'Accès autorisé à SON stock (STOCK-02)')
+        c, body, ct = b.raw('/magasin'); ok(c == 200 and b'magasin.js' in body, 'Page dédiée /magasin servie')
+        r = b.call('GET', '/api/stock/departments'); ok(r[0] == 200 and len((r[1] or {}).get('departments', [])) >= 1, 'Le magasinier voit la liste des départements', err(r))
+        r = b.call('POST', '/api/stock/request', {'code': 'STOCK-02', 'to_code': '', 'item_name': 'Article de test selftest', 'quantity': 1, 'note': 'selftest'}); ok(r[0] == 201, 'Demande de stock envoyée à l\'administrateur', err(r))
+        ok(b.call('POST', '/api/stock/request', {'code': 'STOCK-01', 'item_name': 'Article de test', 'quantity': 1})[0] == 403, 'Refus: demande au nom d\'un autre département')
+        ok(b.call('POST', '/api/transfers/propose', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'x', 'quantity': 1})[0] == 403, 'Refus: proposer le stock d\'un autre département')
 else: info('Étape ignorée')
 
 title('7. Ronde des agents (utilise votre quota IA)')

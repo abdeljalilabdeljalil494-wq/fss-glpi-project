@@ -45,12 +45,15 @@ LOGIN_IP_LIMIT=30               # tentatives de connexion par minute et par IP (
 
 GLPI_BASE_URL=http://glpi.local
 GLPI_ALLOW_HTTP=true            # GLPI est sur la même machine : trafic local uniquement
-GLPI_APP_TOKEN=...              # NOUVEAUX jetons (étape 6)
-GLPI_USER_TOKEN=...
+GLPI_APP_TOKEN=...              # facultatif sauf si le client API GLPI l'exige
+GLPI_USER_TOKEN=...             # méthode recommandée: clé d'accès distant GLPI
+# OU, pour un test isolé uniquement: ne pas définir GLPI_USER_TOKEN
+GLPI_USERNAME=glpi
+GLPI_PASSWORD=glpi
 GLPI_PARENT_ENTITY_ID=0
 
 AI_BASE_URL=https://api.groq.com/openai/v1
-AI_API_KEY=...                  # NOUVELLE clé dédiée à la production
+AI_API_KEY=...                  # clé dédiée, stockée uniquement dans .env
 AI_MODEL=openai/gpt-oss-20b
 ```
 

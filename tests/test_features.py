@@ -33,6 +33,10 @@ class FakeGlpi:
                 for c in s.cons:
                     if c['id'] == u['id']: c.update(itemtype=u['itemtype'], items_id=u['items_id'], date_out=u['date_out'])
             return [{}]
+        m = re.match(r'/User/(\d+)$', base)
+        if m and method == 'GET':
+            if int(m.group(1)) >= 1000: raise module.AppError(404, 'GLPI resource not found')
+            return {'id': int(m.group(1)), 'is_active': 0 if int(m.group(1)) == 77 else 1, 'is_deleted': 0}
         m = re.match(r'/ConsumableItem/(\d+)$', base)
         if m and method == 'PUT': next(i for i in s.items if i['id'] == int(m.group(1))).update(inp); return [{}]
         if m and method == 'DELETE': s.items = [i for i in s.items if i['id'] != int(m.group(1))]; return [{}]
@@ -50,9 +54,13 @@ class FakeGlpi:
 
 class FeatureTest(unittest.TestCase):
     def setUp(self):
-        module._RATE.clear(); module._CAT.update(t=0.0, v=[]); self.tmp = tempfile.TemporaryDirectory(); self.old = module.DB; module.DB = Path(self.tmp.name) / 't.sqlite3'; module.init_db()
+        module._RATE.clear(); module._CAT.update(t=0.0, v=[]); module.clear_glpi_read_cache(); self.tmp = tempfile.TemporaryDirectory(); self.old = module.DB; module.DB = Path(self.tmp.name) / 't.sqlite3'; module.init_db()
         self.glpi = FakeGlpi(); self.ip = f'10.0.{next(_ip)}.1'
-        self.patches = [patch('app.glpi_request', self.glpi), patch.dict(os.environ, {'APP_SECRET_KEY': 'x' * 48, 'ALLOW_ADMIN_SETUP': 'true'})]
+        def fake_glpi(method, path, payload=None):
+            result=self.glpi(method,path,payload)
+            if method.upper()!='GET': module.clear_glpi_read_cache()
+            return result
+        self.patches = [patch('app.glpi_request', fake_glpi), patch.dict(os.environ, {'APP_SECRET_KEY': 'x' * 48, 'ALLOW_ADMIN_SETUP': 'true'})]
         for p in self.patches: p.start()
         self.admin = self.api('/api/auth/setup', 'POST', {'username': 'boss', 'password': 'A_secure_test_password!'}, '')[2]
         self.api('/api/admin/users/update', 'POST', {'id': 1, 'glpi_user_id': '2'}, self.admin)
@@ -63,13 +71,13 @@ class FeatureTest(unittest.TestCase):
     def api(self, path, method='GET', data=None, cookie=''):
         raw = json.dumps(data or {}).encode(); qs = ''
         if '?' in path: path, qs = path.split('?', 1)
-        env = {'PATH_INFO': path, 'QUERY_STRING': qs, 'REQUEST_METHOD': method, 'CONTENT_LENGTH': str(len(raw)), 'wsgi.input': io.BytesIO(raw), 'HTTP_COOKIE': cookie, 'REMOTE_ADDR': self.ip}; cap = {}
+        env = {'PATH_INFO': path, 'QUERY_STRING': qs, 'REQUEST_METHOD': method, 'CONTENT_TYPE':'application/json','CONTENT_LENGTH': str(len(raw)), 'wsgi.input': io.BytesIO(raw), 'HTTP_COOKIE': cookie, 'REMOTE_ADDR': self.ip}; cap = {}
         body = b''.join(module.app(env, lambda s, h: cap.update(status=s, headers=dict(h)))); code = int(cap['status'].split()[0])
         ck = cap['headers'].get('Set-Cookie', '').split(';', 1)[0]
         try: return code, json.loads(body), ck
         except ValueError: return code, body, ck
     def raw(self, path, method='GET', headers=None, body=b'', remote='127.0.0.1'):
-        env = {'PATH_INFO': path, 'QUERY_STRING': '', 'REQUEST_METHOD': method, 'CONTENT_LENGTH': str(len(body)), 'wsgi.input': io.BytesIO(body), 'REMOTE_ADDR': remote, **(headers or {})}; cap = {}
+        env = {'PATH_INFO': path, 'QUERY_STRING': '', 'REQUEST_METHOD': method, 'CONTENT_TYPE':'application/json','CONTENT_LENGTH': str(len(body)), 'wsgi.input': io.BytesIO(body), 'REMOTE_ADDR': remote, **(headers or {})}; cap = {}
         out = b''.join(module.app(env, lambda s, h: cap.update(status=s, headers=dict(h))))
         return int(cap['status'].split()[0]), cap['headers'], out
 
@@ -110,6 +118,21 @@ class FeatureTest(unittest.TestCase):
     def qty(self, code, name):
         return next(i['quantity'] for i in self.api('/api/stock/items?code=' + code, 'GET', None, self.admin)[1]['items'] if i['name'] == name)
 
+    def test_magasin_login_page_is_available_without_a_session(self):
+        code, headers, body = self.raw('/magasin/login')
+        self.assertEqual(code, 200)
+        self.assertIn(b'Espace magasinier', body)
+        self.assertIn(b'/static/magasin-login.js', body)
+
+    def test_magasin_login_accepts_only_assigned_storekeeper_accounts(self):
+        self.user('storelogin', 'STOCK-03')
+        code, data, cookie = self.api('/api/auth/magasin-login', 'POST', {'username': 'storelogin', 'password': 'Magasin_password_12!'}, '')
+        self.assertEqual(code, 200)
+        self.assertEqual(data['user']['stock_entity_code'], 'STOCK-03')
+        self.assertTrue(cookie)
+        code, data, _ = self.api('/api/auth/magasin-login', 'POST', {'username': 'boss', 'password': 'A_secure_test_password!'}, '')
+        self.assertEqual(code, 403)
+
     def test_entity_sync_creates_the_seven_entities_in_glpi(self):
         self.assertEqual(len([e for e in self.glpi.ent if e['id'] != 0]), 7)
         c, b, _ = self.api('/api/admin/entities/sync', 'POST', {}, self.admin); self.assertEqual(len(b['report']['already_ok']), 7)  # idempotent
@@ -129,6 +152,15 @@ class FeatureTest(unittest.TestCase):
         self.assertEqual(self.api('/api/agents/chat', 'POST', {'agent': 'ADMIN', 'message': 'stock'}, ck)[0], 403)
         self.assertEqual(self.api('/api/agents/round', 'POST', {}, ck)[0], 403); self.assertEqual(self.api('/api/admin/users', 'GET', None, ck)[0], 403)
         self.assertEqual([s['code'] for s in self.api('/api/stocks/overview', 'GET', None, ck)[1]['stocks']], ['STOCK-02'])
+    def test_storekeeper_cannot_read_other_stock_via_exports_or_department_list(self):
+        self.item('STOCK-01', 'Papier A4', 5); ck = self.user('mag3', 'STOCK-03')
+        self.assertEqual(self.api('/api/stock/export.csv?kind=stock&code=STOCK-01', 'GET', None, ck)[0], 403)
+        self.assertEqual(self.api('/api/stock/export.csv?kind=reorder&code=STOCK-01', 'GET', None, ck)[0], 403)
+        self.assertEqual(self.api('/api/stock/movements?code=STOCK-01', 'GET', None, ck)[0], 403)
+        self.assertEqual([d['code'] for d in self.api('/api/stock/departments', 'GET', None, ck)[1]['departments']], ['STOCK-03'])
+        self.assertEqual(self.api('/api/stock/request', 'POST', {'code':'STOCK-01','item_name':'Papier A4','quantity':1}, ck)[0], 403)
+        self.assertEqual(self.api('/api/transfers/propose', 'POST', {'code':'STOCK-01','to_code':'STOCK-03','item_name':'Papier A4','quantity':1}, ck)[0], 403)
+
     def test_transfer_needs_human_approval_and_moves_units(self):
         self.item('STOCK-01', 'Papier A4', 3); self.item('STOCK-02', 'Papier A4', 40)
         tid = module.propose_transfer('STOCK-02', 'STOCK-01', 'papier a4', 10, 1)
@@ -207,7 +239,7 @@ class FeatureTest(unittest.TestCase):
         self.assertEqual(self.glpi.created, [])
     def test_ticket_options_lists_helpdesk_categories_only_and_degrades_gracefully(self):
         names = [c['name'] for c in self.api('/api/ticket/options', 'GET', None, self.admin)[1]['categories']]; self.assertEqual(names, ['Matériel > Imprimantes', 'Réseau'])  # catégorie interne masquée, tri alphabétique
-        module._CAT.update(t=0.0, v=[])
+        module._CAT.update(t=0.0, v=[]); module.clear_glpi_read_cache()
         with patch('app.glpi_request', side_effect=module.AppError(503, 'GLPI is unreachable')):
             c, b, _ = self.api('/api/ticket/options', 'GET', None, self.admin); self.assertEqual((c, b['categories']), (200, []))
     def _history(self, code, name, exits, first_days=20):
@@ -242,5 +274,212 @@ class FeatureTest(unittest.TestCase):
             with patch('app.ai_chat', side_effect=iter([{'content': None, 'tool_calls': [call(urg)]}, {'content': 'ok'}])):
                 b = self.api('/api/assistant/chat', 'POST', {'message': 'wifi'}, self.admin)[1]
             self.assertEqual(b['ticket_draft'].get('urgency'), expected)
+
+    # ---- v5: espace magasin (page dédiée par département) ----
+    def test_magasin_page_is_served_with_security_headers(self):
+        ck = self.user('magpage', 'STOCK-01').replace('fss_session=', 'fss_magasin_session=')
+        c, h, body = self.raw('/magasin', headers={'HTTP_COOKIE': ck}); self.assertEqual(c, 200); self.assertIn(b'magasin.js', body)
+        for k in ('Content-Security-Policy', 'X-Frame-Options', 'X-Content-Type-Options'): self.assertIn(k, h)
+        self.assertEqual(self.raw('/magasin/', headers={'HTTP_COOKIE': ck})[0], 200); self.assertEqual(self.raw('/static/magasin.js')[0], 200)
+        self.assertEqual(self.raw('/magasin')[0], 303)
+        # A magasinier cookie is not an administration session.
+        self.assertEqual(self.raw('/', headers={'HTTP_COOKIE': ck})[0], 200)
+        # The legacy/admin cookie cannot enter the isolated magasinier UI.
+        legacy = self.user('magpage2', 'STOCK-01')
+        self.assertEqual(self.raw('/magasin', headers={'HTTP_COOKIE': legacy})[0], 303)
+    def test_admin_and_magasinier_sessions_are_independent(self):
+        mag = self.user('isolated_mag', 'STOCK-03').replace('fss_session=', 'fss_magasin_session=')
+        # Keep both cookies in the browser: each portal reads only its own cookie.
+        both = self.admin + '; ' + mag
+        self.assertEqual(self.raw('/magasin', headers={'HTTP_COOKIE': both})[0], 200)
+        self.assertEqual(self.raw('/', headers={'HTTP_COOKIE': both})[0], 200)
+        # Logging out of the magasinier portal expires only its own cookie.
+        env = {'PATH_INFO':'/api/auth/logout','REQUEST_METHOD':'POST','CONTENT_TYPE':'application/json','CONTENT_LENGTH':'2','wsgi.input':io.BytesIO(b'{}'),'HTTP_COOKIE':both,'HTTP_X_FSS_PORTAL':'magasin','REMOTE_ADDR':self.ip}; cap={}
+        b''.join(module.app(env, lambda st, hs: cap.update(status=st, headers=dict(hs))))
+        self.assertIn('fss_magasin_session=', cap['headers']['Set-Cookie'])
+
+    def test_departments_are_listed_only_for_accounts_that_have_a_stock(self):
+        ck = self.user('mag1', 'STOCK-01'); d = self.api('/api/stock/departments', 'GET', None, ck)[1]['departments']; self.assertEqual([x['code'] for x in d], ['STOCK-01'])
+        nostock = self.user('simple', None); self.assertEqual(self.api('/api/stock/departments', 'GET', None, nostock)[0], 403)
+    def test_stock_request_reaches_admin_and_the_target_department_only(self):
+        ck = self.user('mag1', 'STOCK-01')
+        c, b, _ = self.api('/api/stock/request', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 10, 'note': 'urgent'}, ck); self.assertEqual((c, b['sent_to']), (201, 2))
+        for agent in ('ADMIN', 'STOCK-02'): self.assertTrue(any('10 × Papier A4' in m['body'] and m['from_code'] == 'STOCK-01' for m in self.api(f'/api/agents/inbox?agent={agent}', 'GET', None, self.admin)[1]['messages']), agent)
+        self.assertEqual(self.api('/api/agents/inbox?agent=STOCK-03', 'GET', None, self.admin)[1]['messages'], [])  # les autres départements ne reçoivent rien
+        self.assertEqual(self.api('/api/stock/request', 'POST', {'code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 1}, ck)[0], 403)  # pas au nom d'un autre département
+        self.assertEqual(self.api('/api/stock/request', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-01', 'item_name': 'Papier A4', 'quantity': 1}, ck)[0], 400)
+        self.assertEqual(self.api('/api/stock/request', 'POST', {'code': 'STOCK-01', 'item_name': 'Papier A4', 'quantity': 0}, ck)[0], 400)
+    def test_storekeeper_can_offer_stock_only_from_his_own_department(self):
+        self.item('STOCK-01', 'Papier A4', 40); self.item('STOCK-02', 'Papier A4', 5); ck = self.user('mag1', 'STOCK-01')
+        c, b, _ = self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 10}, ck); self.assertEqual((c, b['status']), (201, 'pending'))
+        self.assertEqual(self.qty('STOCK-01', 'Papier A4'), 40)  # rien ne bouge avant la décision de l'administrateur
+        self.assertEqual(self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-02', 'to_code': 'STOCK-01', 'item_name': 'Papier A4', 'quantity': 1}, ck)[0], 403)
+        self.assertEqual(self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 999}, ck)[0], 400)
+        self.assertEqual([(t['from_code'], t['to_code']) for t in self.api('/api/transfers', 'GET', None, ck)[1]['transfers']], [('STOCK-01', 'STOCK-02')])
+        self.api('/api/admin/settings', 'POST', {'auto_max_qty': 10, 'auto_glpi_user_id': '2', 'round_interval_min': 0}, self.admin)
+        c, b, _ = self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 4}, ck); self.assertEqual(b['status'], 'approved'); self.assertEqual(self.qty('STOCK-01', 'Papier A4'), 36)
+
+
+    def test_last_administrator_cannot_be_demoted(self):
+        c, b, _ = self.api('/api/admin/users/update', 'POST', {'id': 1, 'role': 'user'}, self.admin)
+        self.assertEqual(c, 400)
+        with module.db() as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM users WHERE role='admin'").fetchone()[0], 1)
+
+    def test_concurrent_admin_deletions_cannot_remove_every_administrator(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        self.api('/api/admin/users', 'POST', {'username': 'second_admin', 'password': 'Second_secure_password_2026!', 'role': 'admin'}, self.admin)
+        second = self.api('/api/auth/login', 'POST', {'username': 'second_admin', 'password': 'Second_secure_password_2026!'}, '')[2]
+        gate = threading.Barrier(2)
+        def remove(cookie, target_id):
+            gate.wait()
+            return self.api('/api/admin/users/delete', 'POST', {'id': target_id}, cookie)[0]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda pair: remove(*pair), [(self.admin, 2), (second, 1)]))
+        with module.db() as con:
+            admins = con.execute("SELECT id FROM users WHERE role='admin'").fetchall()
+        self.assertEqual(len(admins), 1, outcomes)
+        self.assertIn(200, outcomes)
+        self.assertTrue(all(code in (200, 400, 401) for code in outcomes), outcomes)
+        remaining_id = admins[0]['id']
+        remaining_cookie = self.admin if remaining_id == 1 else second
+        # The only remaining admin cannot delete its own account.
+        self.assertEqual(self.api('/api/admin/users/delete', 'POST', {'id': remaining_id}, remaining_cookie)[0], 400)
+        with module.db() as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM users WHERE role='admin'").fetchone()[0], 1)
+
+    def test_password_reset_revokes_existing_sessions_immediately(self):
+        old_cookie = self.user('reset_target', 'STOCK-01')
+        target_id = self.api('/api/admin/users', 'GET', None, self.admin)[1]['users'][1]['id']
+        c, _, _ = self.api('/api/admin/users/update', 'POST', {'id': target_id, 'password': 'New_store_password_2026!'}, self.admin)
+        self.assertEqual(c, 200)
+        self.assertEqual(self.api('/api/auth/me', 'GET', None, old_cookie)[0], 401)
+        new_cookie = self.api('/api/auth/login', 'POST', {'username': 'reset_target', 'password': 'New_store_password_2026!'}, '')[2]
+        self.assertEqual(self.api('/api/auth/me', 'GET', None, new_cookie)[0], 200)
+
+    def test_magasinier_password_reset_revokes_the_magasin_session(self):
+        self.user('mag_session_reset', 'STOCK-01')
+        code, _, mag_cookie = self.api('/api/auth/magasin-login', 'POST', {'username': 'mag_session_reset', 'password': 'Magasin_password_12!'}, '')
+        self.assertEqual(code, 200)
+        users = self.api('/api/admin/users', 'GET', None, self.admin)[1]['users']
+        target = next(u for u in users if u['username'] == 'mag_session_reset')
+        self.assertEqual(self.api('/api/admin/users/update', 'POST', {'id': target['id'], 'password': 'New_store_password_2026!'}, self.admin)[0], 200)
+        raw_cookie = mag_cookie
+        env={'PATH_INFO':'/api/auth/me','REQUEST_METHOD':'GET','CONTENT_TYPE':'application/json','CONTENT_LENGTH':'0','wsgi.input':io.BytesIO(b''),'HTTP_COOKIE':raw_cookie,'HTTP_X_FSS_PORTAL':'magasin','REMOTE_ADDR':self.ip}; cap={}
+        b''.join(module.app(env,lambda st,hs:cap.update(status=st,headers=dict(hs))))
+        self.assertTrue(cap['status'].startswith('401'))
+
+    def test_transfer_partial_glpi_failure_enters_manual_review_and_can_be_reconciled(self):
+        self.item('STOCK-01', 'Papier A4', 20)
+        self.item('STOCK-02', 'Papier A4', 0)
+        magasin = self.user('saga_mag', 'STOCK-01')
+        code, body, _ = self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 4}, magasin)
+        self.assertEqual((code, body['status']), (201, 'pending'))
+        with patch.object(module, 'glpi_add_units', side_effect=module.AppError(503, 'simulated credit failure')):
+            c, err, _ = self.api('/api/transfers/decide', 'POST', {'id': body['id'], 'decision': 'approve'}, self.admin)
+        self.assertEqual(c, 502)
+        transfers = self.api('/api/transfers', 'GET', None, self.admin)[1]['transfers']
+        transfer = next(t for t in transfers if t['id'] == body['id'])
+        self.assertEqual(transfer['status'], 'needs_review')
+        self.assertEqual(transfer['execution_phase'], 'credit_started')
+        self.assertIn('Vérification manuelle GLPI', transfer['note'])
+        self.assertEqual(self.qty('STOCK-01', 'Papier A4'), 16)  # source debit happened
+        self.assertEqual(self.qty('STOCK-02', 'Papier A4'), 0)   # destination credit did not
+        store_view = self.api('/api/transfers', 'GET', None, magasin)[1]['transfers']
+        store_transfer = next(t for t in store_view if t['id'] == body['id'])
+        self.assertEqual(store_transfer['status'], 'needs_review')
+        self.assertNotIn('last_error', store_transfer)
+        self.assertNotIn('reconciliation_note', store_transfer)
+        self.assertNotIn('simulated credit failure', store_transfer['note'])
+        self.assertEqual(self.api('/api/transfers/reconcile', 'POST', {'id': body['id'], 'note': 'GLPI source and destination counts checked manually.'}, magasin)[0], 403)
+        c, result, _ = self.api('/api/transfers/reconcile', 'POST', {'id': body['id'], 'note': 'GLPI source and destination counts checked manually; no duplicate retry.'}, self.admin)
+        self.assertEqual((c, result['status']), (200, 'reconciled'))
+        reconciled = next(t for t in self.api('/api/transfers', 'GET', None, self.admin)[1]['transfers'] if t['id'] == body['id'])
+        self.assertEqual(reconciled['status'], 'reconciled')
+
+    def test_startup_marks_interrupted_running_transfers_for_manual_review(self):
+        with module.db() as con:
+            con.execute("INSERT INTO transfers(from_code,to_code,item_name,qty,status,execution_phase) VALUES('STOCK-01','STOCK-02','Papier',3,'running','credit_started')")
+            tid = con.execute('SELECT last_insert_rowid()').fetchone()[0]
+        module.init_db()
+        with module.db() as con:
+            row = dict(con.execute('SELECT status,execution_phase,last_error FROM transfers WHERE id=?',(tid,)).fetchone())
+        self.assertEqual(row['status'], 'needs_review')
+        self.assertEqual(row['execution_phase'], 'interrupted_credit_started')
+        self.assertIn('Process restarted', row['last_error'])
+
+    def test_transfer_failure_before_debit_is_failed_not_manual_review(self):
+        self.item('STOCK-01', 'Papier A4', 5)
+        self.item('STOCK-02', 'Papier A4', 0)
+        magasin = self.user('pre_debit_mag', 'STOCK-01')
+        _, body, _ = self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 2}, magasin)
+        with patch.object(module, 'glpi_paged', side_effect=module.AppError(503, 'simulated read outage')):
+            c, _, _ = self.api('/api/transfers/decide', 'POST', {'id': body['id'], 'decision': 'approve'}, self.admin)
+        transfer = next(t for t in self.api('/api/transfers', 'GET', None, self.admin)[1]['transfers'] if t['id'] == body['id'])
+        self.assertEqual((c, transfer['status'], transfer['execution_phase']), (503, 'failed', 'preparing'))
+
+    def test_boolean_values_are_rejected_for_stock_mutations_and_transfer_ids(self):
+        item_id = self.item('STOCK-01', 'Validation paper', 10)
+        cases = [
+            ('/api/stock/items', {'code': 'STOCK-01', 'name': 'Boolean quantity', 'quantity': True, 'threshold': 2}),
+            ('/api/stock/items', {'code': 'STOCK-01', 'name': 'Boolean threshold', 'quantity': 2, 'threshold': False}),
+            ('/api/stock/items/update', {'code': 'STOCK-01', 'item_id': True, 'threshold': 3}),
+            ('/api/stock/items/delete', {'code': 'STOCK-01', 'item_id': True}),
+            ('/api/stock/entry', {'code': 'STOCK-01', 'item_id': item_id, 'quantity': True}),
+            ('/api/stock/exit', {'code': 'STOCK-01', 'item_id': True, 'quantity': 1}),
+        ]
+        for path, payload in cases:
+            self.assertEqual(self.api(path, 'POST', payload, self.admin)[0], 400, (path, payload))
+        self.assertEqual(self.api('/api/transfers/decide', 'POST', {'id': True, 'decision': 'reject'}, self.admin)[0], 400)
+        self.assertEqual(self.qty('STOCK-01', 'Validation paper'), 10)
+
+    def test_self_password_change_revokes_session_and_requires_login_again(self):
+        old_session = self.admin
+        code, _, _ = self.api('/api/auth/password', 'POST', {'current': 'A_secure_test_password!', 'new': 'A_new_secure_password_2026!'}, old_session)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.api('/api/auth/me', 'GET', None, old_session)[0], 401)
+        new_session = self.api('/api/auth/login', 'POST', {'username': 'boss', 'password': 'A_new_secure_password_2026!'}, '')[2]
+        self.assertEqual(self.api('/api/auth/me', 'GET', None, new_session)[0], 200)
+
+    def test_readiness_requires_glpi_configuration_but_liveness_does_not(self):
+        with patch.dict(os.environ, {'GLPI_BASE_URL': '', 'GLPI_APP_TOKEN': '', 'GLPI_USER_TOKEN': ''}):
+            self.assertEqual(self.raw('/api/health')[0], 200)
+            code, _, body = self.raw('/api/ready')
+            self.assertEqual(code, 503)
+            self.assertIn(b'degraded', body); self.assertNotIn(b'configuration_required', body)  # anonymous callers only get the verdict
+            code, _, body = self.raw('/api/ready', headers={'HTTP_COOKIE': self.admin})
+            self.assertIn(b'configuration_required', body)  # administrators get the details
+        with patch.dict(os.environ, {'GLPI_BASE_URL': 'https://glpi.example', 'GLPI_APP_TOKEN': 'a', 'GLPI_USER_TOKEN': 'u'}):
+            self.assertEqual(self.raw('/api/ready')[0], 200)  # checks configuration, not live reachability
+        with patch.dict(os.environ, {'GLPI_BASE_URL': 'http://glpi.local', 'GLPI_APP_TOKEN': '', 'GLPI_USER_TOKEN': '', 'GLPI_USERNAME': 'glpi', 'GLPI_PASSWORD': 'glpi'}):
+            self.assertEqual(self.raw('/api/ready')[0], 200)  # Basic auth counts as configured; no live probe
+
+    def test_request_diagnostics_and_additional_browser_security_headers(self):
+        code, headers, body = self.raw('/api/health')
+        self.assertEqual(code, 200)
+        self.assertRegex(headers.get('X-Request-ID', ''), r'^[0-9a-f]{16}$')
+        self.assertRegex(headers.get('Server-Timing', ''), r'^app;dur=\d+\.\d+$')
+        for name in ('Permissions-Policy', 'Cross-Origin-Opener-Policy', 'X-Permitted-Cross-Domain-Policies'):
+            self.assertIn(name, headers)
+
+    def test_manual_review_is_visible_in_stock_overview_totals(self):
+        self.item('STOCK-01', 'Papier A4', 20)
+        self.item('STOCK-02', 'Papier A4', 0)
+        magasin = self.user('overview_saga_mag', 'STOCK-01')
+        _, proposal, _ = self.api('/api/transfers/propose', 'POST', {'code': 'STOCK-01', 'to_code': 'STOCK-02', 'item_name': 'Papier A4', 'quantity': 2}, magasin)
+        with patch.object(module, 'glpi_add_units', side_effect=module.AppError(503, 'simulated credit failure')):
+            self.api('/api/transfers/decide', 'POST', {'id': proposal['id'], 'decision': 'approve'}, self.admin)
+        overview = self.api('/api/stocks/overview', 'GET', None, self.admin)[1]
+        by_code = {stock['code']: stock for stock in overview['stocks']}
+        self.assertEqual(overview['totals']['review_transfers'], 1)
+        self.assertEqual(by_code['STOCK-01']['transfers_review_out'], 1)
+        self.assertEqual(by_code['STOCK-02']['transfers_review_in'], 1)
+
+    def test_secret_key_placeholder_and_short_keys_are_refused(self):
+        good = 'k3Jd8sLqPz1vW9xYb4Nc7TgHa2MeRu5QoXiFl6ZyVt0AwBnCs8DjEhGp'
+        with patch.object(module, 'SECRET', good): self.assertIsNone(module.secret_error())
+        for bad in ('', 'court', 'change-me-with-at-least-32-random-characters', 'my-example-secret-key-that-is-long-enough-123'):
+            with patch.object(module, 'SECRET', bad): self.assertIsNotNone(module.secret_error(), bad); self.assertEqual(self.raw('/api/health')[0], 503, bad)
 
 if __name__ == '__main__': unittest.main()

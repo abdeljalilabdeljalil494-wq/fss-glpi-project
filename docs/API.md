@@ -3,7 +3,7 @@ Base path `/api`. JSON request/response unless noted. Authentication uses an 8-h
 
 | Method & path | Auth | Behavior |
 |---|---|---|
-| GET `/api/health` | No | Reports application/database and whether GLPI/AI are configured; stock always reports `not_configured` until a compatible module is integrated; never returns secret values |
+| GET `/api/health` | No | Anonymous callers get only `application` (`ok`/`degraded`, HTTP 200/503); administrators (or `HEALTH_DETAILS_PUBLIC=true`) also see database and whether GLPI/AI are configured; stock always reports `not_configured` until a compatible module is integrated; never returns secret values |
 | POST `/api/auth/setup` | No, one time | Creates the initial admin only when `ALLOW_ADMIN_SETUP=true` and user table is empty; body `{username,password}`; 12+ char password |
 | POST `/api/auth/login` | No | Body `{username,password}`; sets signed session cookie |
 | POST `/api/auth/logout` | Session optional | Clears session cookie |
