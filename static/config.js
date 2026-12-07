@@ -1,28 +1,45 @@
-/* Public runtime configuration only. Never place secrets in this file. */
+/* Public runtime configuration only. Never put passwords, API keys or database data here. */
 (() => {
-  const failClosed = message => {
-    window.FSS_PORTAL_CONFIG = Object.freeze({ apiBaseUrl: '', configurationError: message });
-    console.error(message);
-  };
-
-  // Set this to the API origin at build/deploy time, e.g. https://api.faculty.example.edu.
+  const pagesMode = Boolean(window.FSS_PAGES_MODE);
+  const rawBasePath = String(window.FSS_APP_BASE_PATH || '').trim().replace(/\/$/, '');
+  const safeBasePath = rawBasePath === '' || (/^\/[A-Za-z0-9/_-]+$/.test(rawBasePath) && !rawBasePath.includes('..'));
+  const appBasePath = safeBasePath ? rawBasePath : '';
+  const configFailure = !safeBasePath ? 'Le chemin de déploiement du portail est invalide.' : '';
   window.FSS_API_BASE_URL = window.FSS_API_BASE_URL || '';
   const configured = String(window.FSS_API_BASE_URL).trim();
+
+  const publish = (apiBaseUrl, configurationError = '') => {
+    const config = Object.freeze({ apiBaseUrl, appBasePath, pagesMode, configurationError: configurationError || configFailure });
+    window.FSS_PORTAL_CONFIG = config;
+    window.fssPortalPath = route => {
+      const path = '/' + String(route || '').replace(/^\/+/, '');
+      const parsedPath = new URL(path, location.origin);
+      if (pagesMode && ['/magasin', '/magasin/login'].includes(parsedPath.pathname)) parsedPath.pathname += '/';
+      return appBasePath + parsedPath.pathname + parsedPath.search + parsedPath.hash;
+    };
+    window.fssApiUrl = path => {
+      if (config.configurationError) throw new Error(config.configurationError);
+      return apiBaseUrl ? new URL(path, apiBaseUrl).href : path;
+    };
+  };
+
   if (!configured) {
-    window.FSS_PORTAL_CONFIG = Object.freeze({ apiBaseUrl: '', configurationError: '' });
+    publish('', configFailure || (pagesMode
+      ? 'Connexion non disponible : l’URL HTTPS du backend FSS doit être configurée.'
+      : ''));
     return;
   }
 
   let parsed;
   try { parsed = new URL(configured); }
-  catch { failClosed('FSS_API_BASE_URL must be an absolute HTTPS origin.'); return; }
+  catch { publish('', 'FSS_API_BASE_URL doit être une origine HTTPS absolue.'); return; }
 
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
   if ((parsed.protocol !== 'https:' && !(local && parsed.protocol === 'http:' && location.hostname === 'localhost'))
       || parsed.username || parsed.password || parsed.search || parsed.hash || !['', '/'].includes(parsed.pathname)) {
-    failClosed('FSS_API_BASE_URL must be a trusted HTTPS origin (HTTP is allowed only for local development).');
+    publish('', 'FSS_API_BASE_URL doit être une origine HTTPS de confiance (HTTP uniquement en développement local).');
     return;
   }
 
-  window.FSS_PORTAL_CONFIG = Object.freeze({ apiBaseUrl: parsed.origin, configurationError: '' });
+  publish(parsed.origin);
 })();

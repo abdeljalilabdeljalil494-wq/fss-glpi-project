@@ -5,9 +5,9 @@ const DT=s=>s?String(s).replace('T',' ').slice(0,16):'—';
 const TS={1:'Nouveau',2:'En cours (attribué)',3:'En cours (planifié)',4:'En attente (bloqué)',5:'Résolu',6:'Clos'},STC={1:'muted',2:'warn',3:'warn',4:'warn',5:'ok',6:'muted'};
 const MK={create:['muted','Création'],entry:['ok','Entrée'],exit:['warn','Sortie'],edit:['muted','Modification'],delete:['danger','Suppression'],transfer_in:['ok','Transfert reçu'],transfer_out:['warn','Transfert envoyé']};
 const TRS={pending:['warn','En attente'],approved:['ok','Approuvé'],rejected:['muted','Refusé'],failed:['danger','Échec'],running:['warn','En cours'],needs_review:['danger','Vérification GLPI requise'],reconciled:['ok','Vérifié']};
-const apiUrl=path=>{const config=window.FSS_PORTAL_CONFIG||{};if(config.configurationError)throw new Error(config.configurationError);const base=config.apiBaseUrl||'';return base?new URL(path,base).href:path};
+const apiUrl=path=>window.fssApiUrl?window.fssApiUrl(path):path;
 async function api(path,opt={}){const r=await fetch(apiUrl(path),{...opt,credentials:'include',headers:{'Content-Type':'application/json','X-FSS-Portal':'magasin',...(opt.headers||{})}});let j={};try{j=await r.json()}catch(e){}
- if(r.status===401){location.replace('/magasin/login');throw new Error('Session expirée')}
+ if(r.status===401){location.replace(window.fssPortalPath?window.fssPortalPath('/magasin/login'):'/magasin/login');throw new Error('Session expirée')}
  if(!r.ok)throw new Error(j.error||'Erreur '+r.status);return j}
 let me=null,code=null,depts=[],items=[],hist=[],busy=false,tvId=null,mv=null,ie=null;const S={ov:null,ins:null,tr:[],inbox:[],tix:[]};
 const deptName=c=>(depts.find(d=>d.code===c)||{}).name||c,isAdmin=()=>me&&me.role==='admin';
@@ -19,7 +19,7 @@ async function init(){
  try{me=(await api('/api/auth/me')).user}catch(x){return}
  $('#who').textContent=me.role==='admin'?'Administrateur':me.role==='technician'?'Technicien magasin':'Magasinier';
  $('#welcomeNewItem').title='Ajouter un article au magasin autorisé';
- if(me.role!=='user'||!me.stock_entity_code){location.replace('/magasin/login');return}
+ if(me.role!=='user'||!me.stock_entity_code){location.replace(window.fssPortalPath?window.fssPortalPath('/magasin/login'):'/magasin/login');return}
  try{depts=(await api('/api/stock/departments')).departments}catch(x){}
  const q=new URLSearchParams(location.search).get('stock');
  code=me.stock_entity_code; $('#stEye').textContent='ESPACE MAGASIN PRIVÉ'; $('#storeScope').textContent='Accès limité à votre magasin : consultation, création et mise à jour des articles, entrées/sorties et suivi des mouvements. Les autres magasins et les fonctions d’administration restent inaccessibles.';
@@ -50,7 +50,7 @@ $('#itemForm').onsubmit=async e=>{e.preventDefault();const f=e.target.elements;s
 async function refreshSide(){await Promise.allSettled([loadOverview(),loadInsights(),loadMoves()]);buildTodo()}
 async function loadInsights(){try{const r=await api('/api/stock/insights?code='+code);S.ins=r;renderInsights(r)}catch(x){S.ins=null;$('#insights').innerHTML=''}}
 function renderInsights(r){const todo=r.rows.filter(x=>x.priority!=='ok'||x.suggested_order>0),PB={critical:['danger','Critique'],soon:['warn','À surveiller'],ok:['ok','OK']};
- $('#insights').innerHTML=r.rows.length?`<div class="card"><div class="alerthead"><h2>📈 À commander</h2><a class="btn ghost" href="/api/stock/export.csv?kind=reorder&code=${code}">⬇ Liste de commande (CSV)</a></div><p class="muted">${esc(r.method)}</p>${todo.length?`<div class="tablewrap"><table><thead><tr><th>Article</th><th>Qté</th><th>Seuil</th><th>Sorties 30 j</th><th>Jours restants</th><th>À commander</th><th>Priorité</th></tr></thead><tbody>${todo.map(x=>`<tr><td>${esc(x.article)}</td><td>${x.quantity}</td><td>${x.threshold}</td><td>${x.consumption_30d}</td><td>${x.days_left===null?'—':x.days_left+' j'+(x.reliable?'':' *')}</td><td><strong>${x.suggested_order||'—'}</strong></td><td><span class="badge ${PB[x.priority][0]}">${PB[x.priority][1]}</span></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">✓ Rien à commander pour le moment.</p>'}</div>`:''}
+ $('#insights').innerHTML=r.rows.length?`<div class="card"><div class="alerthead"><h2>📈 À commander</h2><a class="btn ghost" href="${apiUrl('/api/stock/export.csv?kind=reorder&code='+encodeURIComponent(code))}">⬇ Liste de commande (CSV)</a></div><p class="muted">${esc(r.method)}</p>${todo.length?`<div class="tablewrap"><table><thead><tr><th>Article</th><th>Qté</th><th>Seuil</th><th>Sorties 30 j</th><th>Jours restants</th><th>À commander</th><th>Priorité</th></tr></thead><tbody>${todo.map(x=>`<tr><td>${esc(x.article)}</td><td>${x.quantity}</td><td>${x.threshold}</td><td>${x.consumption_30d}</td><td>${x.days_left===null?'—':x.days_left+' j'+(x.reliable?'':' *')}</td><td><strong>${x.suggested_order||'—'}</strong></td><td><span class="badge ${PB[x.priority][0]}">${PB[x.priority][1]}</span></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">✓ Rien à commander pour le moment.</p>'}</div>`:''}
 async function loadMoves(){try{const r=await api('/api/stock/movements?limit=12&code='+code);$('#moves').innerHTML=r.movements.length?'<table><thead><tr><th>Date</th><th>Par</th><th>Article</th><th>Type</th><th>Qté</th><th>Détail</th></tr></thead><tbody>'+r.movements.map(m=>{const k=MK[m.kind]||['muted',m.kind];return `<tr><td>${esc(DT(m.created_at))}</td><td>${esc(m.username||'système')}</td><td>${esc(m.item_name)}</td><td><span class="badge ${k[0]}">${k[1]}</span></td><td>${m.qty||''}</td><td>${esc(m.note||'')}</td></tr>`}).join('')+'</tbody></table>':'<div class="empty">Aucun mouvement enregistré.</div>'}catch(x){$('#moves').textContent=x.message}}
 function buildTodo(){const L=[],low=(S.ov&&S.ov.low)||[];
  if(low.length)L.push(['bad',low.length+' article(s) sous le seuil : '+low.slice(0,3).map(l=>l.name).join(', ')+(low.length>3?'…':''),'exchange','Demander du stock']);
@@ -88,7 +88,7 @@ $('#tvForm').onsubmit=async e=>{e.preventDefault();const ta=e.target.elements.co
 // ---------- divers ----------
 document.addEventListener('click',e=>{const c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();const g=e.target.closest('[data-go]');if(g)show(g.dataset.go)});
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-view]');if(b)show(b.dataset.view)});
-$('#logout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'})}catch(x){}location.replace('/magasin/login')};
+$('#logout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'})}catch(x){}location.replace(window.fssPortalPath?window.fssPortalPath('/magasin/login'):'/magasin/login')};
 document.querySelectorAll('#insights').forEach(n=>new MutationObserver(()=>{n.querySelectorAll('.bar i[data-w]').forEach(i=>{i.style.width=i.dataset.w+'%'})}).observe(n,{childList:true}));
 init();
 })();

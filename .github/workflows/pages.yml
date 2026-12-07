@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'static/**'
       - 'index.html'
+      - 'scripts/build_operational_pages.py'
       - 'scripts/check_pages.py'
       - 'scripts/sync_legacy_pages_index.py'
       - '.github/workflows/pages.yml'
@@ -13,7 +15,9 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'static/**'
       - 'index.html'
+      - 'scripts/build_operational_pages.py'
       - 'scripts/check_pages.py'
       - 'scripts/sync_legacy_pages_index.py'
       - '.github/workflows/pages.yml'
@@ -38,10 +42,24 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - name: Build operational Pages frontend
+        run: python scripts/build_operational_pages.py
+        env:
+          FSS_API_BASE_URL: ${{ vars.FSS_API_BASE_URL }}
+          FSS_PAGES_BASE_PATH: /fss-glpi-project
       - name: Check JavaScript syntax
-        run: node --check site/assets/site.js
-      - name: Verify root-source homepage mirror
-        run: python scripts/sync_legacy_pages_index.py --check
+        run: |
+          node --check site/assets/site.js
+          node --check site/assets/app/app.js
+          node --check site/assets/app/agents.js
+          node --check site/assets/app/magasin.js
+          node --check site/assets/app/magasin-login.js
+          node --check site/assets/app/config.js
+      - name: Verify Pages frontend sources are synchronized
+        run: python scripts/build_operational_pages.py --check
+        env:
+          FSS_API_BASE_URL: ${{ vars.FSS_API_BASE_URL }}
+          FSS_PAGES_BASE_PATH: /fss-glpi-project
       - name: Validate links, anchors, assets, and build artifact
         run: python scripts/check_pages.py --build-dir "$RUNNER_TEMP/fss-pages-site"
       - name: Upload Pages artifact
