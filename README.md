@@ -10,8 +10,9 @@ tickets de support, gestion de stock par entité, agents IA qui s'entraident, et
 Le répertoire `site/` est une **présentation publique, statique et autonome** du projet. Le portail opérationnel est sous `static/` et le backend Python est `app.py`; ils ne sont pas exécutés ni hébergés par GitHub Pages. Cette séparation préserve le backend et la base GLPI/SQLite existants.
 
 - **URL GitHub Pages configurée pour ce dépôt :** <https://abdeljalilabdeljalil494-wq.github.io/fss-glpi-project/>.
-- Le workflow `.github/workflows/pages.yml` valide les chemins/assets, vérifie le JavaScript et construit un artifact statique depuis `site/`. Il s'exécute en validation sur les pull requests. Le déploiement ne s'effectue qu'après un push/merge sur `main`.
-- **Réglage GitHub requis :** dans **Settings → Pages → Build and deployment**, sélectionner **GitHub Actions** (et non le déploiement direct de branche) afin que le workflow soit l'unique pipeline de publication.
+- Le workflow `.github/workflows/pages.yml` valide les chemins/assets, vérifie le JavaScript et publie directement `./site` comme artifact statique. Il s'exécute en validation sur les pull requests. Le déploiement ne s'effectue qu'après un push/merge sur `main`.
+- `site/index.html` est la page canonique de l'artifact Actions. Le `index.html` à la racine est un miroir généré pour compatibilité tant que Pages utilise la publication legacy depuis la racine; ses ressources pointent vers `./site/assets/`. Vérifier ce miroir avec `python scripts/sync_legacy_pages_index.py --check`.
+- **Réglage GitHub requis :** dans **Settings → Pages → Build and deployment**, sélectionner **GitHub Actions** (et non le déploiement direct de branche) afin que le workflow soit l'unique pipeline de publication. La racine legacy publie aussi le reste du dépôt; le mode Actions `./site` est préférable.
 - Les références internes du site sont relatives (`./assets/...`) afin de fonctionner sous le préfixe de projet `/fss-glpi-project/`. Les sections utilisent des ancres HTML natives; aucune SPA ou réécriture serveur n'est requise. `site/404.html` fournit un retour en cas de chemin invalide.
 - Avant le déploiement, exécuter localement `python scripts/check_pages.py --build-dir /tmp/fss-pages-site`. Le dossier produit ne contient que le site statique.
 
@@ -39,7 +40,8 @@ GitHub Pages ne peut héberger ni exécuter Python, SQLite, WAMP/GLPI, les sessi
 
 ```text
 .
-├── .github/workflows/pages.yml  # Déploiement automatique du site public
+├── index.html                   # Miroir racine pour l'ancien mode Pages branch/root
+├── .github/workflows/pages.yml  # Validation PR + déploiement Actions du seul répertoire site/
 ├── site/                        # Site vitrine statique GitHub Pages
 │   └── assets/                  # CSS, JavaScript, illustrations
 ├── static/                      # Interface web de l'application Flask

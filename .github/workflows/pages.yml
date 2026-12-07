@@ -4,14 +4,18 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'index.html'
       - 'scripts/check_pages.py'
+      - 'scripts/sync_legacy_pages_index.py'
       - '.github/workflows/pages.yml'
       - 'README.md'
   push:
     branches: [main]
     paths:
       - 'site/**'
+      - 'index.html'
       - 'scripts/check_pages.py'
+      - 'scripts/sync_legacy_pages_index.py'
       - '.github/workflows/pages.yml'
       - 'README.md'
   workflow_dispatch:
@@ -36,6 +40,8 @@ jobs:
           python-version: '3.x'
       - name: Check JavaScript syntax
         run: node --check site/assets/site.js
+      - name: Verify root-source homepage mirror
+        run: python scripts/sync_legacy_pages_index.py --check
       - name: Validate links, anchors, assets, and build artifact
         run: python scripts/check_pages.py --build-dir "$RUNNER_TEMP/fss-pages-site"
       - name: Upload Pages artifact

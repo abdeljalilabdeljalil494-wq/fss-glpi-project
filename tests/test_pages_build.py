@@ -9,6 +9,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GitHubPagesBuildTest(unittest.TestCase):
+    def test_root_index_mirror_is_synchronized_and_resolves_project_paths(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "sync_legacy_pages_index.py"), "--check"],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        root_home = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn("./site/assets/site.css", root_home)
+        self.assertIn("./site/assets/architecture-overview.webp", root_home)
+
     def test_pages_workflow_publishes_the_site_directory_only(self):
         workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
         self.assertIn("uses: actions/upload-pages-artifact@v5", workflow)
