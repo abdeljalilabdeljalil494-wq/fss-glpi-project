@@ -9,6 +9,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GitHubPagesBuildTest(unittest.TestCase):
+    def test_pages_workflow_publishes_the_site_directory_only(self):
+        workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        self.assertIn("uses: actions/upload-pages-artifact@v5", workflow)
+        self.assertIn("path: ./site", workflow)
+        self.assertFalse((ROOT / ".github" / "workflows" / "jekyll-gh-pages.yml").exists())
+
     def test_static_site_validates_and_builds_complete_artifact(self):
         with tempfile.TemporaryDirectory(prefix="fss-pages-test-") as temp_dir:
             output = Path(temp_dir) / "site-output"
