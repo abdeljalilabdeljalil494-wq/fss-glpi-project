@@ -33,7 +33,7 @@ class FrontendDesignSystemTest(unittest.TestCase):
         admin_script = (ROOT / "static/app.js").read_text(encoding="utf-8")
         self.assertIn("/api/stock/items", magasin_script)
         self.assertIn("/api/assistant/chat", admin_script)
-        self.assertIn("userRole==='user'&&x.user.stock_entity_code){location.replace('/magasin/login')", admin_script)
+        self.assertIn("userRole==='user'&&x.user.stock_entity_code){location.replace(window.fssPortalPath?window.fssPortalPath('/magasin/login')", admin_script)
         config = (ROOT / "static/config.js").read_text(encoding="utf-8")
         self.assertNotIn("AI_API_KEY", config)
         self.assertIn("FSS_API_BASE_URL", config)
@@ -42,15 +42,18 @@ class FrontendDesignSystemTest(unittest.TestCase):
         script = r"""
 const fs=require('fs'),vm=require('vm');
 const source=fs.readFileSync('static/config.js','utf8');
-function run(hostname,base){const context={window:{FSS_API_BASE_URL:base},location:{hostname},URL,console:{error(){}}};vm.runInNewContext(source,context);return context.window.FSS_PORTAL_CONFIG;}
-if(run('portal.example.edu','https://api.example.edu').apiBaseUrl!=='https://api.example.edu')process.exit(1);
-if(!run('portal.example.edu','http://api.example.edu').configurationError)process.exit(2);
-if(!run('portal.example.edu','https://user:pass@api.example.edu').configurationError)process.exit(3);
+function run(hostname,base,pages=false){const context={window:{FSS_API_BASE_URL:base,FSS_PAGES_MODE:pages,FSS_APP_BASE_PATH:pages?'/fss-glpi-project':''},location:{hostname,origin:'https://'+hostname},URL,console:{error(){}}};vm.runInNewContext(source,context);return context.window;}
+if(run('portal.example.edu','https://api.example.edu').FSS_PORTAL_CONFIG.apiBaseUrl!=='https://api.example.edu')process.exit(1);
+if(!run('portal.example.edu','http://api.example.edu').FSS_PORTAL_CONFIG.configurationError)process.exit(2);
+if(!run('portal.example.edu','https://user:pass@api.example.edu').FSS_PORTAL_CONFIG.configurationError)process.exit(3);
+const pages=run('abdeljalilabdeljalil494-wq.github.io','https://api.example.edu',true);
+if(pages.fssPortalPath('/magasin?stock=STOCK-02')!=='/fss-glpi-project/magasin/?stock=STOCK-02')process.exit(4);
+if(pages.fssApiUrl('/api/auth/login')!=='https://api.example.edu/api/auth/login')process.exit(5);
 """
         subprocess.run(["node", "-e", script], cwd=ROOT, check=True, capture_output=True, text=True)
         for file in ("static/app.js", "static/magasin.js", "static/magasin-login.js"):
             source = (ROOT / file).read_text(encoding="utf-8")
-            self.assertIn("apiBaseUrl", source, file)
+            self.assertIn("fssApiUrl", source, file)
             self.assertIn("credentials:'include'", source, file)
 
 

@@ -1,45 +1,31 @@
-# Audit et remise en cohérence du frontend FSS Portal
+# Audit de l'application FSS Portal et intégration GitHub Pages
 
-**Date :** 7 décembre 2026\
-**Branche de travail :** `arena/d9ee5596-fss-glpi-project`\
-**Base auditée :** `9f0b13b5f7996f94232fe26a8ef05319db886e19`
+**Date :** 7 décembre 2026
+**Branche du changement Pages :** `arena/9fc90c7e-fss-glpi-project`
+**Base :** `96434e5c06d60689a16412c14832fa23a082e390`
 
-## Conclusions de l'audit
+## Surfaces conservées
 
-Le dépôt n'est pas une vitrine statique qui aurait remplacé l'application. Il conserve deux surfaces distinctes :
+- `static/` + `app.py` : application opérationnelle Flask/WSGI, API, sessions, rôles, SQLite, GLPI et agents/assistant IA. La logique métier et les données ne sont pas remplacées par le site statique.
+- `site/` : publication GitHub Pages statique. Sa page `/` est générée depuis le vrai shell frontend Flask (`static/index.html`) et ses scripts d'authentification existants; le formulaire appelle l'API Flask réelle. La vitrine antérieure est préservée sous `/presentation/`.
+- Les routes Pages magasinier sont des copies statiques des vraies pages (`/magasin/`, `/magasin/login/`), elles aussi liées à l'API distante configurée.
 
-- `site/` : vitrine publique statique servie par GitHub Pages. GitHub Pages ne lance ni Flask, ni SQLite, ni GLPI, ni l'intégration IA.
-- `static/` + `app.py` : application opérationnelle, servie par Flask/WSGI. `static/index.html` porte l'espace authentifié admin/technicien/utilisateur; `static/magasin-login.html` et `static/magasin.html` constituent l'espace magasinier séparé.
+## Génération et authentification Pages
 
-L'historique a été approfondi et comparé au commit `dcd9784` (« FSS GLPI project (version complete) »). Les évolutions suivantes ont renforcé l'application au lieu de remplacer son backend : l'espace magasinier dédié (`static/magasin*.html/js`), la persistance/les opérations de stock, l'isolation des rôles, les intégrations GLPI/IA, les protections de session, les tests de sécurité et les déploiements. Les modifications présentes dans cette branche sont limitées au système visuel partagé, à la configuration API et à ses contrôles/documentation/tests; elles ne réécrivent pas la logique métier GLPI.
+`scripts/build_operational_pages.py` recopie les ressources opérationnelles, ajuste les chemins et produit une configuration publique avec préfixe `/fss-glpi-project`. L'origine API provient exclusivement de la variable de dépôt Actions `FSS_API_BASE_URL`; elle doit être HTTPS et une origine sans chemin ni identifiants. Elle n'est pas une clé secrète. Sans cette variable, l'interface réelle demeure visible, mais le client affiche une erreur explicite de backend non configuré et n'envoie aucune authentification vers une origine implicite.
 
-## Fonctionnalités opérationnelles conservées
+Le formulaire d'initialisation du premier administrateur est omis de la page statique. Les politiques `ALLOW_ADMIN_SETUP` du backend ne sont pas modifiées. Une initialisation ne doit être activée que temporairement en environnement local/protégé, puis désactivée avant toute exposition publique.
 
-- **Authentification et sessions :** mots de passe PBKDF2, cookies HttpOnly signés, révocation de session à la déconnexion, limitation des tentatives; cookies admin et magasinier indépendants.
-- **Rôles et accès :** admin, technicien et utilisateur; espace magasin réservé à un compte utilisateur lié à un stock; autorisations vérifiées dans les routes serveur. Le test de séparation confirme qu'un cookie magasinier ne donne pas accès à l'administration et que l'espace `/magasin` non authentifié conduit à sa connexion dédiée.
-- **Administration :** gestion des comptes, tickets, réglages, entités, sauvegardes, audit et approbation des transferts, selon les rôles.
-- **Magasinier :** vue de stock, mouvements, alertes, prévisions, échanges/transferts avec validation, historique/export et agent de stock; périmètre limité à son stock.
-- **GLPI réel :** API REST pour tickets, entités, consommables et mouvements. Les tests simulent GLPI; ils ne certifient pas la connectivité à une instance institutionnelle.
-- **IA :** assistant et agents côté serveur avec permissions et confirmation humaine des actions sensibles. Les clés IA restent dans les variables serveur; aucun secret n'est placé dans la configuration frontend.
-- **Données :** chemin SQLite serveur configuré par `APP_DB_PATH`, par défaut `data/app.sqlite3`. Aucun fichier SQLite/donnée métier n'est suivi dans ce checkout; aucune migration ni modification de base existante n'a été exécutée pendant cette tâche. Le serveur de prévisualisation a utilisé une base temporaire séparée sous `/tmp`.
+Le backend distant doit être déployé et configuré séparément : TLS, base SQLite persistante, secret serveur, GLPI et IA côté serveur, CORS par origine exacte (`https://abdeljalilabdeljalil494-wq.github.io`) et stratégie de cookies sécurisée. Les cookies cross-site peuvent être bloqués; toute activation de `CROSS_SITE_COOKIE_AUTH` requiert une revue et un test de navigateur HTTPS. Aucun backend public/production n'a été fourni ou vérifié dans cette tâche; l'authentification à travers Pages n'est donc pas disponible tant que ce prérequis n'est pas rempli.
 
-## Changements de cette phase
+## Publication Pages
 
-1. Ajout de `static/fss-design-system.css` : tokens couleur/typo/rayons/états, formulaires, boutons, nav, cartes, tableaux, badges, dialogues, cartes KPI et ajustements mobiles. Le public `site/index.html` et son identité visuelle sont inchangés.
-2. Application du thème FSS sombre forêt/lime aux écrans d'administration, de connexion magasinier et de gestion magasin; le balisage et les IDs utilisés par les scripts métier sont conservés.
-3. Ajout de `static/config.js` : origine API publique configurable dans `window.FSS_API_BASE_URL`, vide par défaut pour garder le fonctionnement same-origin. La validation refuse les origines distantes HTTP et les URL comprenant identifiants/chemin.
-4. Ajout d'un CORS facultatif côté WSGI basé sur une liste exacte `CORS_ALLOWED_ORIGINS`, prévol limité aux méthodes/en-têtes utilisés, identifiants nominatifs et extension CSP. Aucun wildcard n'est accepté. `SameSite=Strict` reste la règle; `CROSS_SITE_COOKIE_AUTH=true` est un opt-in production qui n'émet `SameSite=None; Secure` que pour une origine explicitement autorisée.
-5. Documentation du déploiement et tests de non-régression, sans toucher à `index.html`, `site/index.html`, aux intégrations GLPI, ni aux fichiers de base.
+`.github/workflows/pages.yml` construit/vérifie `site/`, exécute les contrôles et téléverse uniquement `./site` dans l'artifact Pages. Le réglage actuel Pages du dépôt était en mode legacy branch/root. La tentative de bascule API vers GitHub Actions a échoué (HTTP 403 Resource not accessible by integration); un propriétaire/admin du dépôt doit régler **Settings → Pages → Build and deployment → Source → GitHub Actions**. Aucun déploiement n'est revendiqué comme effectué par ce changement.
 
-## Limites de déploiement à traiter avant production
+## Fonctionnalités et données
 
-Aucun hôte HTTPS public pour Flask/WSGI et aucun GLPI/IA de test autorisé n'ont été communiqués. Le `apiBaseUrl` reste donc vide et aucune opération distante n'est revendiquée. Pour une mise en service : héberger Flask/WSGI avec TLS, reverse proxy, stockage SQLite persistant et sauvegardes; configurer une origine frontend précise dans `CORS_ALLOWED_ORIGINS`; renseigner `static/config.js`; tester les cookies, le prévol CORS, le CSRF et toutes les permissions en staging. Préférer un frontend et une API de même site HTTPS. Les cookies tiers peuvent être bloqués même avec l'option cross-site.
-
-La vitrine `site/` reste l'expérience publique GitHub Pages; l'application opérationnelle est servie séparément sur un hébergement compatible Python. La présence d'un workflow Pages réussi ne démontre pas que le backend est hébergé.
+L'application conserve les comptes PBKDF2, sessions, rôles admin/technicien/utilisateur/magasinier, opérations de stock, exports, tickets et suivi GLPI, séparation par stock et intégrations IA. Les appels sensibles et les clés restent côté backend. Les tests GLPI/IA du dépôt utilisent des simulations et ne certifient pas une instance institutionnelle. Aucun fichier de base métier n'a été migré ou modifié; l'ancienne prévisualisation locale utilisait un SQLite temporaire isolé sous `/tmp`, sans configuration de production.
 
 ## Vérification
 
-- `python -m unittest discover -s tests -v` : **103 tests réussis** après cette phase.
-- `node --check` pour les scripts opérationnels; compilation Python; validation HTML et `git diff --check` : réussis.
-- Vérification HTTP locale de `/`, des styles/configs, de `/magasin/login`, de la redirection non authentifiée vers l'espace magasinier dédié et de `/api/health` : réussie.
-- Les tests GLPI/IA sont simulés : la connectivité réelle et le comportement dans un environnement institutionnel restent à valider par les responsables FSS.
+La syntaxe JavaScript, le générateur Pages, la synchronisation des sources, la validation des liens/assets et la génération d'un artifact statique ont été vérifiés localement. `python -m unittest discover -s tests -v` : **104 tests réussis**. Vérifier également le run Actions et le site public après un push/déploiement réel.

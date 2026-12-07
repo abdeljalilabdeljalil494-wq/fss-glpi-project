@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071711"><title>FSS Portal · Espace magasinier</title><link rel="stylesheet" href="../assets/app/style.css"><link rel="stylesheet" href="../assets/app/fss-design-system.css"></head>
+<body class="magasin-page"><a class="fss-skip-link" href="#main-content">Aller au contenu principal</a>
+<header><div class="brand"><span class="mark">F</span><div><b>FSS <span class="portal-brand-accent">PORTAL</span> · Espace magasinier</b><small id="deptName">Faculté des Sciences de Sfax · Chargement…</small></div></div><div class="hright"><select id="deptPick" class="hidden" aria-label="Département"></select><div id="who"></div></div></header>
+<main id="main-content">
+<nav id="tabs" aria-label="Navigation de l’espace départemental"><button data-view="stock" class="active">Ressources</button><button data-view="exchange">Échanges</button><button data-view="agent">Assistant IA</button><button data-view="tix">Mes tickets</button><button id="logout" class="logout">Déconnexion</button></nav>
+<p id="notice" class="notice"></p>
+
+<section id="stock" class="view">
+ <div class="heading"><div><p class="eyebrow" id="stEye">VOTRE DÉPARTEMENT</p><h1 id="stTitle">Mon stock</h1><p id="storeScope" class="muted">Quantités consultées dans GLPI. Chaque entrée ou sortie est tracée dans le journal des mouvements.</p></div><div class="btnrow"><button class="primary" id="newItemBtn" type="button">+ Nouvel article</button><a class="btn ghost" id="expStock" href="#">⬇ Stock (CSV)</a></div></div>
+ <div class="magasin-welcome">
+  <div class="welcome-copy">
+   <span class="welcome-tag"><span class="status-dot"></span> ESPACE OPÉRATIONNEL SÉCURISÉ</span>
+   <h2>Votre magasin, en un coup d’œil.</h2>
+   <p>Suivez les ressources, enregistrez les mouvements et anticipez les besoins de votre magasin.</p>
+   <div class="welcome-actions"><button class="welcome-primary" type="button" id="welcomeNewItem">＋ Ajouter un article</button><button class="welcome-secondary" type="button" data-go="agent">✦ Consulter l’assistant IA</button></div>
+  </div>
+  <div class="welcome-ai"><div class="ai-orb">✦</div><div><span>FSS INTELLIGENCE</span><strong>Votre assistant de stock</strong><small>Analyse les niveaux et vous aide à décider.</small></div><button type="button" data-go="agent" aria-label="Ouvrir l’assistant IA">↗</button></div>
+ </div>
+ <div id="kpis" class="kpis"></div>
+ <div class="card"><h2>À traiter</h2><div id="todo"><p class="muted">Chargement…</p></div></div>
+ <div class="card"><h2>Articles</h2><div id="items" class="tablewrap"></div><p id="itemsMsg" class="muted"></p></div>
+ <div id="insights"></div>
+ <div class="card"><div class="alerthead"><h2>Derniers mouvements</h2><a class="btn ghost" id="expMoves" href="#">⬇ Journal (CSV)</a></div><div id="moves" class="tablewrap"></div></div>
+</section>
+
+<section id="exchange" class="view hidden">
+ <div class="heading"><div><p class="eyebrow">ÉCHANGES</p><h1>Avec les autres départements</h1><p>Demandez du stock ou proposez-en. L’administrateur est prévenu et valide les transferts.</p></div></div>
+ <div class="dashgrid">
+  <div class="card"><h2>Demander du stock</h2><form id="reqForm"><label>Article<input name="item_name" minlength="2" maxlength="100" required placeholder="ex. Papier A4"></label><div class="row2"><label>Quantité<input name="quantity" type="number" min="1" max="1000" value="1" required></label><label>Département sollicité<select name="to_code" id="reqTo"><option value="">Tous (via l’administrateur)</option></select></label></div><label>Note (facultatif)<input name="note" maxlength="300" placeholder="ex. urgent pour les examens"></label><button class="primary">Envoyer la demande</button></form><p id="reqMsg" class="muted"></p></div>
+  <div class="card"><h2>Proposer du stock</h2><form id="offForm"><label>Article de mon stock<select name="item_name" id="offItem"></select></label><div class="row2"><label>Quantité<input name="quantity" type="number" min="1" max="200" value="1" required></label><label>Vers le département<select name="to_code" id="offTo" required></select></label></div><button class="primary">Proposer le transfert</button></form><p id="offMsg" class="muted"></p></div>
+ </div>
+ <div class="card"><h2>Transferts de mon département</h2><div id="transfers" class="tablewrap"></div></div>
+ <div class="card"><h2>Messages</h2><div id="inbox" class="tablewrap"></div></div>
+</section>
+
+<section id="agent" class="view hidden">
+ <div class="heading"><div><p class="eyebrow">AGENT IA</p><h1>Votre agent de stock</h1><p>Il consulte les données de votre stock dans GLPI et peut proposer un transfert. Toute opération sensible reste soumise à validation humaine.</p><p class="privacy-note"><strong>Confidentialité :</strong> les messages et les informations nécessaires à la réponse peuvent être transmis au fournisseur IA configuré. N’envoyez aucun mot de passe ni donnée personnelle sensible.</p></div></div>
+ <div class="card chat"><div class="chiprow" id="sugg"><button type="button" class="ghost" data-q="Quel est l’état de mon stock ?">État de mon stock</button><button type="button" class="ghost" data-q="Que dois-je commander en priorité ?">Que commander ?</button><button type="button" class="ghost" data-q="Ai-je des messages des autres départements ?">Mes messages</button></div><div id="agMsgs"></div><form id="agForm"><textarea name="message" rows="2" maxlength="1000" required placeholder="Posez une question sur votre stock…"></textarea><button class="primary">Envoyer</button></form><p id="agNote" class="muted"></p></div>
+</section>
+
+<section id="tix" class="view hidden">
+ <div class="heading"><div><p class="eyebrow">SUPPORT</p><h1>Mes tickets</h1><p>Signalez un problème ou suivez vos demandes. Cliquez sur un ticket pour lire le suivi et répondre.</p></div><button class="primary" id="newTixBtn" type="button">+ Nouvelle demande</button></div>
+ <div class="card tablewrap"><table><thead><tr><th>Référence</th><th>Sujet</th><th>Statut</th><th>Créé le</th></tr></thead><tbody id="tixRows"><tr><td colspan="4" class="empty">Chargement…</td></tr></tbody></table></div>
+</section>
+<footer class="institution-footer"><div><strong>Faculté des Sciences de Sfax</strong><span>Gestion des ressources · Projet pilote</span></div><a href="https://www.fss.rnu.tn" target="_blank" rel="noopener noreferrer">Site institutionnel</a><p>Ce portail ne constitue un canal officiel qu’après validation et mise en service par l’établissement.</p></footer>
+</main>
+
+<dialog id="mvDlg"><form id="mvForm" method="dialog"><div class="heading"><h2 id="mvTitle">Mouvement</h2><button type="button" class="close" data-close="mvDlg">×</button></div><p id="mvInfo" class="muted"></p><label>Quantité<input name="quantity" type="number" min="1" max="200" value="1" required></label><button class="primary">Valider</button><p id="mvMsg" class="muted"></p></form></dialog>
+<dialog id="itemDlg"><form id="itemForm" method="dialog"><div class="heading"><h2 id="itemTitle">Article</h2><button type="button" class="close" data-close="itemDlg">×</button></div><label>Nom<input name="name" minlength="2" maxlength="100" required></label><div class="row2"><label id="qtyLbl">Quantité initiale<input name="quantity" type="number" min="0" max="200" value="0"></label><label>Seuil d’alerte<input name="threshold" type="number" min="0" value="5"></label></div><button class="primary">Enregistrer</button><p id="itemMsg" class="muted"></p></form></dialog>
+<dialog id="tixNew"><form id="tixForm" method="dialog"><div class="heading"><h2>Nouvelle demande</h2><button type="button" class="close" data-close="tixNew">×</button></div><label>Objet<input name="name" minlength="4" maxlength="200" required></label><label>Description<textarea name="content" minlength="5" maxlength="6000" rows="4" required></textarea></label><div class="row2"><label>Type<select name="type"><option value="1">Incident : quelque chose ne marche pas</option><option value="2">Demande : je souhaite obtenir quelque chose</option></select></label><label>Urgence<select name="urgency"><option value="1">Très basse</option><option value="2">Basse</option><option value="3" selected>Moyenne</option><option value="4">Haute</option><option value="5">Très haute</option></select></label></div><label>Lieu<input name="place" maxlength="100" placeholder="ex. Magasin, bâtiment B"></label><button class="primary">Envoyer</button><p id="tixMsg" class="muted"></p></form></dialog>
+<dialog id="tixView" class="wide"><div class="heading"><div><p class="eyebrow" id="tvEye"></p><h2 id="tvTitle"></h2></div><button type="button" class="close" data-close="tixView">×</button></div><div id="tvMeta"></div><div id="tvDesc" class="tvdesc"></div><h3>Suivi</h3><div id="tvFu"></div><form id="tvForm"><label>Ajouter un commentaire<textarea name="content" rows="3" maxlength="4000" required></textarea></label><button class="primary">Envoyer le commentaire</button></form><p id="tvMsg" class="muted"></p></dialog>
+<script src="../assets/app/config.js"></script><script src="../assets/app/magasin.js"></script>
+</body>
+</html>

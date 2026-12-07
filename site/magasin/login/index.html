@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#071711"><title>FSS Portal · Connexion magasinier</title>
+<link rel="stylesheet" href="../../assets/app/style.css"><link rel="stylesheet" href="../../assets/app/fss-design-system.css">
+</head>
+<body class="magasin-login-page"><a class="fss-skip-link" href="#main-content">Aller au contenu principal</a>
+<header><div class="brand"><span class="mark">F</span><div><b>FSS <span class="portal-brand-accent">PORTAL</span> · Espace magasinier</b><small>Faculté des Sciences de Sfax · Gestion des stocks</small></div></div></header>
+<main id="main-content" class="login-shell">
+<section class="login-card" aria-labelledby="title">
+<div class="login-mark" aria-hidden="true">F<span>+</span></div>
+<p class="eyebrow">FSS STOCK · ESPACE SÉCURISÉ</p>
+<h1 id="title">Bienvenue dans votre espace.</h1>
+<p>Accédez à votre tableau de bord pour suivre les ressources, gérer les mouvements et collaborer avec les autres départements.</p>
+<form id="magasinLogin" autocomplete="on">
+<label for="username">Identifiant</label><input id="username" name="username" autocomplete="username" required maxlength="80">
+<label for="password">Mot de passe</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button id="submitBtn" type="submit">Ouvrir mon espace <span aria-hidden="true">→</span></button>
+<p id="error" class="login-error" role="alert" aria-live="polite"></p>
+</form>
+<div class="login-foot"><span class="secure-note">● Connexion sécurisée</span><span>Faculté des Sciences de Sfax</span></div>
+</section></main>
+<footer class="institution-footer"><div><strong>Faculté des Sciences de Sfax</strong><span>Espace de gestion des ressources · Projet pilote</span></div><a href="https://www.fss.rnu.tn" target="_blank" rel="noopener noreferrer">Site institutionnel</a><p>En cas de problème d’accès, contactez l’administrateur du portail.</p></footer>
+<script src="../../assets/app/config.js" defer></script><script src="../../assets/app/magasin-login.js" defer></script>
+</body></html>
