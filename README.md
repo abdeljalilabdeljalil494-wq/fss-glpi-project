@@ -5,17 +5,35 @@ tickets de support, gestion de stock par entité, agents IA qui s'entraident, et
 **Les données métier restent dans GLPI** (tickets, entités, consommables). SQLite ne garde que les comptes, les liens d'entités, les messages entre agents, les transferts, les journaux et les réglages.
 
 
-## Site public GitHub Pages
+## GitHub Pages — site public et limites backend
 
-Le dossier `site/` contient une **présentation statique** du projet, déployée automatiquement avec GitHub Actions. Elle est distincte de l'application opérationnelle Flask.
+Le répertoire `site/` est une **présentation publique, statique et autonome** du projet. Le portail opérationnel est sous `static/` et le backend Python est `app.py`; ils ne sont pas exécutés ni hébergés par GitHub Pages. Cette séparation préserve le backend et la base GLPI/SQLite existants.
 
-1. Poussez le dépôt sur GitHub (branche `main` ou `master`).
-2. Ouvrez **Settings → Pages** dans le dépôt.
-3. Dans **Build and deployment**, choisissez **GitHub Actions** comme source.
-4. Faites un push qui modifie `site/` ou lancez manuellement le workflow **Deploy GitHub Pages** depuis l'onglet Actions.
-5. L'URL sera de la forme `https://<utilisateur>.github.io/<nom-du-depot>/`.
+- **URL GitHub Pages configurée pour ce dépôt :** <https://abdeljalilabdeljalil494-wq.github.io/fss-glpi-project/>.
+- Le workflow `.github/workflows/pages.yml` valide les chemins/assets, vérifie le JavaScript et construit un artifact statique depuis `site/`. Il s'exécute en validation sur les pull requests. Le déploiement ne s'effectue qu'après un push/merge sur `main`.
+- **Réglage GitHub requis :** dans **Settings → Pages → Build and deployment**, sélectionner **GitHub Actions** (et non le déploiement direct de branche) afin que le workflow soit l'unique pipeline de publication.
+- Les références internes du site sont relatives (`./assets/...`) afin de fonctionner sous le préfixe de projet `/fss-glpi-project/`. Les sections utilisent des ancres HTML natives; aucune SPA ou réécriture serveur n'est requise. `site/404.html` fournit un retour en cas de chemin invalide.
+- Avant le déploiement, exécuter localement `python scripts/check_pages.py --build-dir /tmp/fss-pages-site`. Le dossier produit ne contient que le site statique.
 
-**Limitation importante :** GitHub Pages n'exécute pas Python, SQLite, les sessions serveur, GLPI ni les appels IA privés. Le site public présente le projet ; pour utiliser les fonctions réelles, déployez `app.py` sur un hébergement backend compatible Python, configurez GLPI et le fournisseur IA côté serveur, puis utilisez HTTPS. Ne placez jamais de clé API dans `site/` ou dans le JavaScript du navigateur.
+### Développement local
+
+Le site Pages ne requiert ni framework frontend ni compilation; il utilise HTML, CSS et JavaScript natifs.
+
+```bash
+rm -rf /tmp/fss-pages-site
+python scripts/check_pages.py --build-dir /tmp/fss-pages-site
+python -m http.server 8000 --directory site
+```
+
+Ouvrir ensuite <http://127.0.0.1:8000/>. Cette commande sert uniquement le site de présentation. Le portail opérationnel et ses API se lancent séparément avec les instructions d'installation ci-dessous.
+
+### Backend, connectivité et secrets
+
+La présentation GitHub Pages **n'appelle pas le backend** et n'offre pas de connexion, d'administration, de gestion magasin, d'opérations de stock, de GLPI ou d'assistant IA. Les opérations réelles restent dans l'application Python existante; aucune donnée métier n'est remplacée par des données simulées dans le site Pages. Les illustrations/statistiques de la présentation sont décoratives et ne représentent pas l'état courant des stocks ou des tickets.
+
+Le frontend opérationnel utilise actuellement des routes API same-origin (`/api/...`) et les cookies de session du backend. Aucun domaine HTTPS public pour le backend n'a été fourni ou vérifié; **la connexion de Pages vers le backend n'est donc pas configurée ni revendiquée**. Pour servir un portail connecté depuis Pages, il faudra d'abord déployer/protéger le backend sur une URL HTTPS joignable par les utilisateurs, puis concevoir explicitement une API base URL, CORS à origine autorisée, cookies `Secure`/`SameSite` adaptés et protections CSRF. Ne pas ouvrir le backend à `*`, ne pas affaiblir les contrôles existants et ne jamais exposer de secret GLPI/IA/DB dans le JavaScript.
+
+GitHub Pages ne peut héberger ni exécuter Python, SQLite, WAMP/GLPI, les sessions serveur ou les appels IA privés. Les données et comptes existants ne sont ni migrés ni modifiés par le déploiement du site statique. Le site vitrine demeure public; les fonctionnalités réelles nécessitent un backend privé ou publiquement joignable, sécurisé séparément.
 
 ## Structure du dépôt
 

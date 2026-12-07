@@ -1,37 +1,64 @@
-name: Deploy GitHub Pages
+name: GitHub Pages static site
 
 on:
-  push:
-    branches: [main, master]
+  pull_request:
     paths:
       - 'site/**'
+      - 'scripts/check_pages.py'
       - '.github/workflows/pages.yml'
+      - 'README.md'
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/check_pages.py'
+      - '.github/workflows/pages.yml'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: github-pages
+  group: github-pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  validate-and-build:
+    name: Validate static Pages site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Check JavaScript syntax
+        run: node --check site/assets/site.js
+      - name: Validate links, anchors, assets, and build artifact
+        run: python scripts/check_pages.py --build-dir "$RUNNER_TEMP/fss-pages-site"
+      - name: Upload Pages artifact
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/fss-pages-site
+
   deploy:
+    name: Deploy to GitHub Pages
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: validate-and-build
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Configure Pages
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload site artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - name: Deploy to GitHub Pages
+      - name: Deploy static site
         id: deployment
         uses: actions/deploy-pages@v4

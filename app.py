@@ -1607,10 +1607,23 @@ class ThreadedServer(ThreadingMixIn, WSGIServer):
         if isinstance(sys.exc_info()[1],(socket.timeout,TimeoutError,ConnectionError)): return  # slow / dropped client: not worth a traceback
         super().handle_error(request,client_address)
 
+_SCHEDULER_THREAD = None
+_SCHEDULER_START_LOCK = threading.Lock()
+
+def start_background_tasks():
+    """Start the backup/automation loop once in this application process."""
+    global _SCHEDULER_THREAD
+    with _SCHEDULER_START_LOCK:
+        if _SCHEDULER_THREAD is not None and _SCHEDULER_THREAD.is_alive():
+            return False
+        _SCHEDULER_THREAD = threading.Thread(target=scheduler_loop, name='fss-background-tasks', daemon=True)
+        _SCHEDULER_THREAD.start()
+        return True
+
 def main():
     if secret_error(): raise SystemExit('Set APP_SECRET_KEY before startup: '+secret_error())
     init_db(); host=os.getenv('HOST','127.0.0.1'); port=int(os.getenv('PORT','8000'))
     print(f'FSS GLPI Assistant listening on http://{host}:{port} (development server; do not expose publicly)')
-    threading.Thread(target=scheduler_loop,daemon=True).start()
+    start_background_tasks()
     make_server(host,port,app,server_class=ThreadedServer,handler_class=FSSRequestHandler).serve_forever()
 if __name__=='__main__': main()

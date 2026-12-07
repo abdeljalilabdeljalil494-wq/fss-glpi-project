@@ -27,4 +27,7 @@ CMD ["watchfiles", "--filter", "python", "--force-polling", "python app.py", "/a
 # Production: Gunicorn; no source-code bind mount.
 FROM base AS production
 USER app
-CMD ["gunicorn", "--bind=0.0.0.0:8000", "--workers=2", "--timeout=30", "--access-logfile=-", "--error-logfile=-", "wsgi:app"]
+# The GLPI session/read cache, rate limiter and stock-write lock are process-local.
+# Use one process with bounded threads: multiple workers could race a transfer
+# or serve stale stock snapshots after another worker performs a write.
+CMD ["gunicorn", "--bind=0.0.0.0:8000", "--worker-class=gthread", "--workers=1", "--threads=32", "--timeout=30", "--access-logfile=-", "--error-logfile=-", "wsgi:app"]
