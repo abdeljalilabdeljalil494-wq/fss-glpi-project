@@ -40,9 +40,10 @@ jobs:
         run: python scripts/check_pages.py --build-dir "$RUNNER_TEMP/fss-pages-site"
       - name: Upload Pages artifact
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
-          path: ${{ runner.temp }}/fss-pages-site
+          # Publish only the intended static website, never the repository root/README.
+          path: ./site
 
   deploy:
     name: Deploy to GitHub Pages
@@ -58,7 +59,7 @@ jobs:
       id-token: write
     steps:
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Deploy static site
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
